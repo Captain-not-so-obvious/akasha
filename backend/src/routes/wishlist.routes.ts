@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../lib/prisma.js';
+import { invalidateUserCaches } from '../lib/cache.js';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
 import {
   createWishlistItemSchema,
@@ -141,6 +142,8 @@ export async function wishlistRoutes(fastify: FastifyInstance): Promise<void> {
       fastify.log.warn({ err }, 'Falha ao gravar registro de atividade no feed.');
     }
 
+    invalidateUserCaches(request.userId);
+
     return reply.status(201).send(item);
   });
 
@@ -223,6 +226,8 @@ export async function wishlistRoutes(fastify: FastifyInstance): Promise<void> {
         fastify.log.warn({ err }, 'Falha ao gravar registro de atividade no feed.');
       }
 
+      invalidateUserCaches(request.userId);
+
       return reply.send(item);
     } catch {
       return reply.status(404).send({ error: 'Item não encontrado.' });
@@ -240,6 +245,7 @@ export async function wishlistRoutes(fastify: FastifyInstance): Promise<void> {
           userId: request.userId,
         },
       });
+      invalidateUserCaches(request.userId);
       return reply.status(204).send();
     } catch {
       return reply.status(404).send({ error: 'Item não encontrado.' });

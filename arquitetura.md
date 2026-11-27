@@ -12,7 +12,8 @@
 > 📄 **Especificação Técnica Motor Inteligente de Recomendações de Quadrinhos & Mangás:** [`specs/SPEC-016-enhanced-comic-recommendation-engine.md`](specs/SPEC-016-enhanced-comic-recommendation-engine.md)  
 > 📄 **Especificação Técnica Motor Transmídia, Dashboard do Grande Acervo e MCP Universal:** [`specs/SPEC-017-transmedia-engine-and-grand-archive-dashboard.md`](specs/SPEC-017-transmedia-engine-and-grand-archive-dashboard.md)  
 > 📄 **Especificação Técnica Conformidade LGPD & Governança:** [`specs/SPEC-020-lgpd-compliance.md`](specs/SPEC-020-lgpd-compliance.md)  
-> 📄 **Especificação Técnica Blindagem de Segurança & Proteção de APIs:** [`specs/SPEC-021-security-hardening-and-api-shielding.md`](specs/SPEC-021-security-hardening-and-api-shielding.md)
+> 📄 **Especificação Técnica Blindagem de Segurança & Proteção de APIs:** [`specs/SPEC-021-security-hardening-and-api-shielding.md`](specs/SPEC-021-security-hardening-and-api-shielding.md)  
+> 📄 **Especificação Técnica Resiliência de APIs, Cache TTL Single-Flight & Rate Limit:** [`specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md`](specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md)
 
 ## 1. Visão Geral da Arquitetura
 
@@ -767,4 +768,15 @@ npm run dev  # App rodando em http://localhost:5173
 
 ### 11.3 Proteção contra Open Redirect no Frontend (React)
 * **Validador de Caminhos Relativos (`safeRedirect.ts`):** Verificação rigorosa de URLs no redirecionamento pós-login (`returnTo`), rejeitando esquemas arbitrários (`http:`, `https:`, `javascript:`, `data:`) e esquemas agnósticos (`//evil.com`), forçando fallback seguro para a raiz `/`.
+
+---
+
+## 12. Resiliência de APIs, Cache TTL & Otimização de Rede (SPEC-024)
+
+> 📄 **Especificação Técnica:** [`specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md`](specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md)
+
+* **Cache em Memória com Deduplicação *Single-Flight* (`backend/src/lib/cache.ts`):** Classe `TtlCache` com capacidade limitada (`1000` entradas, evicção FIFO), TTL configurável por tipo de dado (`10–30 min`) e compartilhamento de Promises *in-flight* em TMDB, IGDB, Google Books e motores de recomendação (Cinema, Games, Livros, Quadrinhos e Transmídia), com invalidação automática em mutações de biblioteca (`POST/PATCH/DELETE /wishlist`).
+* **Cooldown de Verificação de Episódios (`notification.service.ts`):** Intervalo mínimo de `4 horas` por usuário em `checkNewEpisodesForWatching`, evitando rajadas ao TMDB a cada navegação.
+* **Proxy Confiável & Auth Stateless (`server.ts`, `auth.routes.ts`):** `trustProxy: true` habilitado no Fastify para leitura real de `X-Forwarded-For` no `@fastify/rate-limit`, e validação JWT local em `GET /auth/me` antes do fallback remoto no Supabase Auth.
+* **Otimizações no Frontend (`App.tsx`, `api.ts`, `Search.tsx`):** Shell de rotas protegidas persistente sem remontagem da `Navbar`, trava *single-flight* no `refreshSession()` para respostas `401` paralelas e carregamento sob demanda (*lazy*) de catálogos populares por aba na página de Busca.
 

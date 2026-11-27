@@ -1,11 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fetchMediaDetails, searchMedia } from '../../src/services/tmdb.service.js';
+import {
+  fetchMediaDetails,
+  searchMedia,
+  _clearTmdbCacheForTesting,
+} from '../../src/services/tmdb.service.js';
 
 describe('tmdb.service', () => {
   const originalEnv = process.env;
 
   beforeEach(() => {
     vi.resetModules();
+    _clearTmdbCacheForTesting();
     process.env = { ...originalEnv, TMDB_READ_ACCESS_TOKEN: 'fake-jwt-token' };
   });
 
@@ -179,6 +184,61 @@ describe('tmdb.service', () => {
       expect(result?.totalResults).toBe(1);
       expect(result?.results[0].title).toBe('Star Wars');
       expect(result?.results[0].watchProviders).toBeNull();
+    });
+
+    it('deve reutilizar cache em memória e deduplicar buscas idênticas sem rechamar o TMDB', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          results: [
+            {
+              id: 27205,
+              title: 'Inception',
+              overview: 'Sonhos.',
+              poster_path: null,
+              backdrop_path: null,
+              release_date: '2010-07-16',
+              vote_average: 8.8,
+            },
+          ],
+          total_results: 1,
+          total_pages: 1,
+        }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const [r1, r2] = await Promise.all([
+        searchMedia('Inception', 'movie', 1),
+        searchMedia('Inception', 'movie', 1),
+      ]);
+      const r3 = await searchMedia('  inception  ', 'movie', 1);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(r1?.results[0].title).toBe('Inception');
+      expect(r2?.results[0].title).toBe('Inception');
+      expect(r3?.results[0].title).toBe('Inception');
+    });
+
+    it('não deve cachear falha quando o TMDB responder HTTP 429', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, status: 429 })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            results: [],
+            total_results: 0,
+            total_pages: 0,
+          }),
+        });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const first = await searchMedia('Matrix', 'movie', 1);
+      expect(first).toBeNull();
+
+      const second = await searchMedia('Matrix', 'movie', 1);
+      expect(second).not.toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
   });
 });

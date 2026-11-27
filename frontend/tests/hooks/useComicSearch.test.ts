@@ -82,4 +82,12 @@ describe('Hook useComicSearch', () => {
       expect(result.current.error).toBe('Não foi possível realizar a busca de quadrinhos.');
     });
   });
+
+  it('não dispara chamadas à API quando enabled=false', () => {
+    const { result } = renderHook(() => useComicSearch('Batman', 'all', false));
+
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(result.current.popularComics).toEqual([]);
+    expect(result.current.results).toEqual([]);
+  });
 });

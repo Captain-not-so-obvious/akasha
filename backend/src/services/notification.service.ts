@@ -1,6 +1,13 @@
 import { MediaType, NotificationType, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { apiCache } from '../lib/cache.js';
 import { fetchTvLatestEpisode } from './tmdb.service.js';
+
+const EPISODE_CHECK_COOLDOWN_MS = 1000 * 60 * 60 * 4; // 4 horas
+
+export function _clearNotificationCooldownForTesting(): void {
+  apiCache.deleteByPrefix('episodes:check:');
+}
 
 export interface CreateNotificationInput {
   userId: string;
@@ -238,6 +245,11 @@ export async function notifyFriendAccepted(requesterId: string, addresseeId: str
 }
 
 export async function checkNewEpisodesForWatching(userId: string) {
+  const cooldownKey = `episodes:check:${userId}`;
+  if (apiCache.get<boolean>(cooldownKey)) {
+    return { newEpisodesFound: 0 };
+  }
+
   // 1. Obter obras que estão sendo assistidas no momento (mediaType = tv, status = watching e tmdbId não nulo)
   const watchingSeries = await prisma.wishlist.findMany({
     where: {
@@ -249,6 +261,7 @@ export async function checkNewEpisodesForWatching(userId: string) {
   });
 
   if (watchingSeries.length === 0) {
+    apiCache.set(cooldownKey, true, EPISODE_CHECK_COOLDOWN_MS);
     return { newEpisodesFound: 0 };
   }
 
@@ -299,5 +312,6 @@ export async function checkNewEpisodesForWatching(userId: string) {
     }
   }
 
+  apiCache.set(cooldownKey, true, EPISODE_CHECK_COOLDOWN_MS);
   return { newEpisodesFound: createdCount };
 }

@@ -23,6 +23,7 @@ import rateLimit from '@fastify/rate-limit';
 import { getBaseUrl } from './lib/baseUrl.js';
 
 const fastify = Fastify({
+  trustProxy: true,
   logger: {
     transport:
       process.env.NODE_ENV === 'development'

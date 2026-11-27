@@ -1,5 +1,12 @@
 import { prisma } from '../lib/prisma.js';
+import { apiCache } from '../lib/cache.js';
 import { DomainType } from '@prisma/client';
+
+const CACHE_TTL_COMIC_RECS_MS = 1000 * 60 * 15; // 15 minutos
+
+export function _clearComicRecommendationCacheForTesting(): void {
+  apiCache.deleteByPrefix('rec:comic:');
+}
 import {
   searchComics,
   fetchPopularComics,
@@ -395,6 +402,21 @@ export async function getUserComicRecommendations(
 ): Promise<ComicRecommendationItem[]> {
   const limit = options.limit ?? 12;
   const targetType = options.type ?? 'all';
+  const cacheKey = `rec:comic:${userId}:${targetType}:${limit}`;
+
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_COMIC_RECS_MS,
+    () => computeUserComicRecommendations(userId, limit, targetType),
+    (val) => Array.isArray(val) && val.length > 0
+  );
+}
+
+async function computeUserComicRecommendations(
+  userId: string,
+  limit: number,
+  targetType: 'all' | 'comic' | 'manga'
+): Promise<ComicRecommendationItem[]> {
 
   // 1. Busca todo o histórico do usuário na wishlist com domain = 'comic'
   const wishlistItems = await prisma.wishlist.findMany({

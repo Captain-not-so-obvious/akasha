@@ -15,7 +15,11 @@ export interface UseComicSearchReturn {
 /**
  * Hook para busca de Sagas e Mangás com debounce e catálogo de clássicos em cold-start.
  */
-export function useComicSearch(query: string, type: 'all' | 'comic' | 'manga' = 'all'): UseComicSearchReturn {
+export function useComicSearch(
+  query: string,
+  type: 'all' | 'comic' | 'manga' = 'all',
+  enabled = true
+): UseComicSearchReturn {
   const [results, setResults] = useState<ComicDetails[]>([]);
   const [popularComics, setPopularComics] = useState<ComicDetails[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -26,8 +30,10 @@ export function useComicSearch(query: string, type: 'all' | 'comic' | 'manga' = 
     setFetchTrigger((n) => n + 1);
   }, []);
 
-  // Busca lista de sagas e mangás consagrados para exibir quando não há busca ativa
+  // Busca lista de sagas e mangás consagrados apenas quando a aba estiver habilitada e ainda não carregada
   useEffect(() => {
+    if (!enabled || popularComics.length > 0) return;
+
     let cancelled = false;
 
     apiFetch('/comics/popular?limit=12')
@@ -45,10 +51,10 @@ export function useComicSearch(query: string, type: 'all' | 'comic' | 'manga' = 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled, popularComics.length]);
 
   useEffect(() => {
-    if (query.trim().length < 2) {
+    if (!enabled || query.trim().length < 2) {
       setResults([]);
       setError(null);
       setIsLoading(false);
@@ -93,7 +99,7 @@ export function useComicSearch(query: string, type: 'all' | 'comic' | 'manga' = 
       cancelled = true;
       clearTimeout(timerId);
     };
-  }, [query, type, fetchTrigger]);
+  }, [query, type, enabled, fetchTrigger]);
 
   return { results, popularComics, isLoading, error, refetch };
 }

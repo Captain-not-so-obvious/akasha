@@ -1,6 +1,13 @@
 import { prisma } from '../lib/prisma.js';
+import { apiCache } from '../lib/cache.js';
 import { fetchMediaRecommendations, fetchTrendingMedia, MediaDetails } from './tmdb.service.js';
 import { RecommendedItem } from '../schemas/recommendation.schema.js';
+
+const CACHE_TTL_USER_RECS_MS = 1000 * 60 * 15; // 15 minutos
+
+export function _clearRecommendationCacheForTesting(): void {
+  apiCache.deleteByPrefix('rec:movie:');
+}
 
 interface UserWishlistItem {
   tmdbId: number;
@@ -63,6 +70,21 @@ export async function getUserRecommendations(
 ): Promise<RecommendedItem[]> {
   const limit = options.limit ?? 10;
   const targetType = options.mediaType ?? 'all';
+  const cacheKey = `rec:movie:${userId}:${targetType}:${limit}`;
+
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_USER_RECS_MS,
+    () => computeUserRecommendations(userId, limit, targetType),
+    (val) => Array.isArray(val) && val.length > 0
+  );
+}
+
+async function computeUserRecommendations(
+  userId: string,
+  limit: number,
+  targetType: 'movie' | 'tv' | 'all'
+): Promise<RecommendedItem[]> {
 
   // 1. Busca histórico do usuário no banco (mídias de cinema/TV com tmdbId)
   const wishlistItems = await prisma.wishlist.findMany({
@@ -151,11 +173,17 @@ export async function getUserRecommendations(
     { media: MediaDetails; score: number; reason: string }
   >();
 
-  // 3. Para cada semente, busca recomendações da API do TMDB
-  for (const seed of seedItems) {
-    const seedMediaType = seed.mediaType as 'movie' | 'tv';
-    const rawRecs = await fetchMediaRecommendations(seed.tmdbId!, seedMediaType);
+  // 3. Para cada semente, busca recomendações da API do TMDB em paralelo
+  const seedRecsResults = await Promise.all(
+    seedItems.map(async (seed) => {
+      const seedMediaType = seed.mediaType as 'movie' | 'tv';
+      const rawRecs = await fetchMediaRecommendations(seed.tmdbId!, seedMediaType);
+      return { seed, rawRecs };
+    })
+  );
 
+  for (const { seed, rawRecs } of seedRecsResults) {
+    const seedMediaType = seed.mediaType as 'movie' | 'tv';
     const seedWeight = calculateItemWeight({
       tmdbId: seed.tmdbId!,
       mediaType: seedMediaType,

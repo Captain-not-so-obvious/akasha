@@ -20,7 +20,7 @@ export interface UseGameSearchReturn {
  * - TV/D-Pad: O debounce previne requisições excessivas enquanto o usuário navega com o controle no teclado virtual.
  * - Mobile/Desktop: Carrega previamente títulos populares para que a tela nunca fique vazia.
  */
-export function useGameSearch(query: string): UseGameSearchReturn {
+export function useGameSearch(query: string, enabled = true): UseGameSearchReturn {
   const [results, setResults] = useState<GameDetails[]>([]);
   const [popularGames, setPopularGames] = useState<GameDetails[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -31,8 +31,10 @@ export function useGameSearch(query: string): UseGameSearchReturn {
     setFetchTrigger((n) => n + 1);
   }, []);
 
-  // Busca lista de jogos populares para exibir quando não há busca ativa
+  // Busca lista de jogos populares apenas quando a aba de jogos estiver habilitada e ainda não carregada
   useEffect(() => {
+    if (!enabled || popularGames.length > 0) return;
+
     let cancelled = false;
 
     apiFetch('/games/popular?limit=12')
@@ -50,11 +52,11 @@ export function useGameSearch(query: string): UseGameSearchReturn {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled, popularGames.length]);
 
   useEffect(() => {
-    // Se a query for menor que 2 caracteres, limpa resultados da busca
-    if (query.trim().length < 2) {
+    // Se desabilitado ou query menor que 2 caracteres, limpa resultados da busca
+    if (!enabled || query.trim().length < 2) {
       setResults([]);
       setError(null);
       setIsLoading(false);
@@ -97,7 +99,7 @@ export function useGameSearch(query: string): UseGameSearchReturn {
       cancelled = true;
       clearTimeout(timerId);
     };
-  }, [query, fetchTrigger]);
+  }, [query, enabled, fetchTrigger]);
 
   return { results, popularGames, isLoading, error, refetch };
 }

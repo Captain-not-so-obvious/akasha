@@ -77,4 +77,12 @@ describe('Hook useBookSearch', () => {
 
     expect(result.current.results).toEqual([]);
   });
+
+  it('não dispara chamadas à API quando enabled=false', () => {
+    const { result } = renderHook(() => useBookSearch('Duna', false));
+
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(result.current.popularBooks).toEqual([]);
+    expect(result.current.results).toEqual([]);
+  });
 });

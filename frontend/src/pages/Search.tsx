@@ -45,29 +45,29 @@ export const SearchPage: React.FC = () => {
     currentMediaType
   );
 
-  // Hook de busca de Jogos via IGDB
+  // Hook de busca de Jogos via IGDB (disparado apenas quando a aba Jogos está ativa)
   const {
     results: gameResults,
     popularGames,
     isLoading: isGameLoading,
     error: gameError,
-  } = useGameSearch(searchCategory === 'game' ? query : '');
+  } = useGameSearch(searchCategory === 'game' ? query : '', searchCategory === 'game');
 
-  // Hook de busca de Livros via Google Books
+  // Hook de busca de Livros via Google Books (disparado apenas quando a aba Livros está ativa)
   const {
     results: bookResults,
     popularBooks,
     isLoading: isBookLoading,
     error: bookError,
-  } = useBookSearch(searchCategory === 'book' ? query : '');
+  } = useBookSearch(searchCategory === 'book' ? query : '', searchCategory === 'book');
 
-  // Hook de busca de Quadrinhos & Mangás
+  // Hook de busca de Quadrinhos & Mangás (disparado apenas quando a aba Quadrinhos está ativa)
   const {
     results: comicResults,
     popularComics,
     isLoading: isComicLoading,
     error: comicError,
-  } = useComicSearch(searchCategory === 'comic' ? query : '');
+  } = useComicSearch(searchCategory === 'comic' ? query : '', 'all', searchCategory === 'comic');
 
   const { items, fetchWishlist, addToList, removeFromList, updateListItem } = useWishlist();
 

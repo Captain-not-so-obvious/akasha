@@ -67,3 +67,7 @@ Operação e governança em total conformidade com a Lei Geral de Proteção de 
 ## 5. Experiência Android TV Modal-First & Eliminação de Atalhos Superficiais
 > 📄 **Especificação Técnica:** [specs/SPEC-023-tv-modal-first-clean-flow.md](specs/SPEC-023-tv-modal-first-clean-flow.md)  
 Otimização para controle remoto D-Pad em telas de TV: eliminação de botões rápidos aninhados nos cards de biblioteca que causavam armadilhas de foco (*focus traps*) e acionamentos acidentais de exclusão ou alteração de status. O fluxo estabelece que o clique sobre qualquer banner ou card abre diretamente o modal centralizado de detalhes (MediaDetailsModal), onde o ciclo de vida completo da obra (Começar a Assistir, Concluir, Avaliar e Remover) é operado com segurança e fidelidade visual absoluta ao design do Akasha.
+
+## 6. Resiliência Operacional & Eficiência de Integrações
+> 📄 **Especificação Técnica:** [`specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md`](specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md)  
+Camada transversal de cache TTL com deduplicação *single-flight*, timeouts explícitos, invalidação reativa na mutação do acervo, *lazy fetching* por domínio e cooldown de checagem de episódios, assegurando fluidez na navegação em produção sem esgotar cotas gratuitas das APIs parceiras.

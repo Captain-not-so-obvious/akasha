@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   calculateGameWeight,
   getUserGameRecommendations,
+  _clearGameRecommendationCacheForTesting,
 } from '../../src/services/game-recommendation.service.js';
 import { prisma } from '../../src/lib/prisma.js';
 import * as igdbService from '../../src/services/igdb.service.js';
@@ -25,6 +26,7 @@ describe('Game Recommendation Service - Unit Tests', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    _clearGameRecommendationCacheForTesting();
   });
 
   describe('calculateGameWeight', () => {

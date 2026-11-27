@@ -1,5 +1,16 @@
+import { apiCache } from '../lib/cache.js';
+
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
+const TMDB_TIMEOUT_MS = 8000;
+
+const CACHE_TTL_SEARCH_MS = 1000 * 60 * 10; // 10 minutos
+const CACHE_TTL_DETAILS_MS = 1000 * 60 * 30; // 30 minutos
+const CACHE_TTL_TRENDING_MS = 1000 * 60 * 15; // 15 minutos
+
+export function _clearTmdbCacheForTesting(): void {
+  apiCache.deleteByPrefix('tmdb:');
+}
 
 // Tipos brutos da API do TMDB (campos que nos interessam)
 interface TmdbWatchProviderRaw {
@@ -89,6 +100,18 @@ function getHeaders(): Record<string, string> {
   };
 }
 
+async function fetchTmdb(url: string): Promise<Response> {
+  const signal =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(TMDB_TIMEOUT_MS)
+      : undefined;
+
+  return fetch(url, {
+    headers: getHeaders(),
+    ...(signal ? { signal } : {}),
+  });
+}
+
 function normalizeMedia(
   raw: TmdbMediaRaw,
   mediaType: 'movie' | 'tv',
@@ -117,41 +140,53 @@ export async function fetchMediaDetails(
   tmdbId: number,
   mediaType: 'movie' | 'tv'
 ): Promise<MediaDetails | null> {
-  const url = `${TMDB_BASE_URL}/${mediaType}/${tmdbId}?language=pt-BR&append_to_response=watch/providers`;
+  const cacheKey = `tmdb:details:${mediaType}:${tmdbId}`;
 
-  try {
-    const response = await fetch(url, { headers: getHeaders() });
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_DETAILS_MS,
+    async () => {
+      const url = `${TMDB_BASE_URL}/${mediaType}/${tmdbId}?language=pt-BR&append_to_response=watch/providers`;
 
-    if (!response.ok) {
-      throw new Error(`Erro TMDB: ${response.status}`);
-    }
+      try {
+        const response = await fetchTmdb(url);
 
-    const data = (await response.json()) as TmdbDetailsResponseRaw;
-    const genreIds = data.genres ? data.genres.map((g) => g.id) : data.genre_ids;
+        if (!response.ok) {
+          if (response.status === 429) {
+            console.warn('[TMDB] Rate limit atingido (HTTP 429) ao buscar detalhes.');
+          }
+          throw new Error(`Erro TMDB: ${response.status}`);
+        }
 
-    let watchProviders: WatchProvidersData | null = null;
-    const brProviders = data['watch/providers']?.results?.BR;
+        const data = (await response.json()) as TmdbDetailsResponseRaw;
+        const genreIds = data.genres ? data.genres.map((g) => g.id) : data.genre_ids;
 
-    if (brProviders) {
-      const mapProvider = (item: TmdbWatchProviderRaw): WatchProvider => ({
-        id: item.provider_id,
-        name: item.provider_name,
-        logoUrl: `${TMDB_IMAGE_BASE}/w185${item.logo_path}`,
-      });
+        let watchProviders: WatchProvidersData | null = null;
+        const brProviders = data['watch/providers']?.results?.BR;
 
-      watchProviders = {
-        link: brProviders.link ?? null,
-        flatrate: (brProviders.flatrate ?? []).map(mapProvider),
-        rent: (brProviders.rent ?? []).map(mapProvider),
-        buy: (brProviders.buy ?? []).map(mapProvider),
-      };
-    }
+        if (brProviders) {
+          const mapProvider = (item: TmdbWatchProviderRaw): WatchProvider => ({
+            id: item.provider_id,
+            name: item.provider_name,
+            logoUrl: `${TMDB_IMAGE_BASE}/w185${item.logo_path}`,
+          });
 
-    return normalizeMedia({ ...data, genre_ids: genreIds }, mediaType, watchProviders);
-  } catch (error) {
-    console.error('Falha ao buscar detalhes no TMDB:', error);
-    return null;
-  }
+          watchProviders = {
+            link: brProviders.link ?? null,
+            flatrate: (brProviders.flatrate ?? []).map(mapProvider),
+            rent: (brProviders.rent ?? []).map(mapProvider),
+            buy: (brProviders.buy ?? []).map(mapProvider),
+          };
+        }
+
+        return normalizeMedia({ ...data, genre_ids: genreIds }, mediaType, watchProviders);
+      } catch (error) {
+        console.error('Falha ao buscar detalhes no TMDB:', error);
+        return null;
+      }
+    },
+    (val) => val !== null
+  );
 }
 
 export async function searchMedia(
@@ -159,79 +194,123 @@ export async function searchMedia(
   mediaType: 'movie' | 'tv',
   page = 1
 ): Promise<SearchResult | null> {
-  const endpoint = mediaType === 'movie' ? 'search/movie' : 'search/tv';
-  const url = `${TMDB_BASE_URL}/${endpoint}?query=${encodeURIComponent(query)}&language=pt-BR&page=${page}`;
+  const normalizedQuery = query.trim().toLowerCase();
+  const cacheKey = `tmdb:search:${mediaType}:${page}:${normalizedQuery}`;
 
-  try {
-    const response = await fetch(url, { headers: getHeaders() });
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_SEARCH_MS,
+    async () => {
+      const endpoint = mediaType === 'movie' ? 'search/movie' : 'search/tv';
+      const url = `${TMDB_BASE_URL}/${endpoint}?query=${encodeURIComponent(query)}&language=pt-BR&page=${page}`;
 
-    if (!response.ok) {
-      throw new Error(`Erro TMDB search: ${response.status}`);
-    }
+      try {
+        const response = await fetchTmdb(url);
 
-    const data: TmdbSearchResponse = await response.json() as TmdbSearchResponse;
+        if (!response.ok) {
+          if (response.status === 429) {
+            console.warn('[TMDB] Rate limit atingido (HTTP 429) na busca.');
+          }
+          throw new Error(`Erro TMDB search: ${response.status}`);
+        }
 
-    return {
-      results: data.results.map((item) => normalizeMedia(item, mediaType)),
-      totalResults: data.total_results,
-      totalPages: data.total_pages,
-    };
-  } catch (error) {
-    console.error('Falha ao buscar no TMDB:', error);
-    return null;
-  }
+        const data = (await response.json()) as TmdbSearchResponse;
+
+        return {
+          results: data.results.map((item) => normalizeMedia(item, mediaType)),
+          totalResults: data.total_results,
+          totalPages: data.total_pages,
+        };
+      } catch (error) {
+        console.error('Falha ao buscar no TMDB:', error);
+        return null;
+      }
+    },
+    (val) => val !== null
+  );
 }
 
 export async function fetchMediaRecommendations(
   tmdbId: number,
   mediaType: 'movie' | 'tv'
 ): Promise<MediaDetails[]> {
-  const url = `${TMDB_BASE_URL}/${mediaType}/${tmdbId}/recommendations?language=pt-BR&page=1`;
+  const cacheKey = `tmdb:recs:${mediaType}:${tmdbId}`;
 
-  try {
-    const response = await fetch(url, { headers: getHeaders() });
-    if (response.ok) {
-      const data: TmdbSearchResponse = await response.json() as TmdbSearchResponse;
-      if (data.results && data.results.length > 0) {
-        return data.results.map((item) => normalizeMedia(item, mediaType));
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_DETAILS_MS,
+    async () => {
+      const url = `${TMDB_BASE_URL}/${mediaType}/${tmdbId}/recommendations?language=pt-BR&page=1`;
+
+      try {
+        const response = await fetchTmdb(url);
+        if (response.ok) {
+          const data = (await response.json()) as TmdbSearchResponse;
+          if (data.results && data.results.length > 0) {
+            return data.results.map((item) => normalizeMedia(item, mediaType));
+          }
+        } else if (response.status === 429) {
+          console.warn('[TMDB] Rate limit atingido (HTTP 429) ao buscar recomendações.');
+          return [];
+        }
+
+        // Fallback inteligente: Se o endpoint de recomendações do TMDB retornar vazio (comum em séries de TV),
+        // busca o endpoint /similar que retorna mídias do mesmo gênero e temática
+        const similarUrl = `${TMDB_BASE_URL}/${mediaType}/${tmdbId}/similar?language=pt-BR&page=1`;
+        const similarResponse = await fetchTmdb(similarUrl);
+        if (!similarResponse.ok) {
+          if (similarResponse.status === 429) {
+            console.warn('[TMDB] Rate limit atingido (HTTP 429) ao buscar similares.');
+          }
+          return [];
+        }
+
+        const similarData = (await similarResponse.json()) as TmdbSearchResponse;
+        return (similarData.results || []).map((item) => normalizeMedia(item, mediaType));
+      } catch (error) {
+        console.error('Falha ao buscar recomendações/similares no TMDB:', error);
+        return [];
       }
-    }
-
-    // Fallback inteligente: Se o endpoint de recomendações do TMDB retornar vazio (comum em séries de TV),
-    // busca o endpoint /similar que retorna mídias do mesmo gênero e temática
-    const similarUrl = `${TMDB_BASE_URL}/${mediaType}/${tmdbId}/similar?language=pt-BR&page=1`;
-    const similarResponse = await fetch(similarUrl, { headers: getHeaders() });
-    if (!similarResponse.ok) return [];
-
-    const similarData: TmdbSearchResponse = await similarResponse.json() as TmdbSearchResponse;
-    return (similarData.results || []).map((item) => normalizeMedia(item, mediaType));
-  } catch (error) {
-    console.error('Falha ao buscar recomendações/similares no TMDB:', error);
-    return [];
-  }
+    },
+    (val) => Array.isArray(val) && val.length > 0
+  );
 }
 
 export async function fetchTrendingMedia(
   mediaType: 'movie' | 'tv' | 'all' = 'all'
 ): Promise<MediaDetails[]> {
-  const typeParam = mediaType === 'all' ? 'all' : mediaType;
-  const url = `${TMDB_BASE_URL}/trending/${typeParam}/week?language=pt-BR`;
+  const cacheKey = `tmdb:trending:${mediaType}`;
 
-  try {
-    const response = await fetch(url, { headers: getHeaders() });
-    if (!response.ok) return [];
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_TRENDING_MS,
+    async () => {
+      const typeParam = mediaType === 'all' ? 'all' : mediaType;
+      const url = `${TMDB_BASE_URL}/trending/${typeParam}/week?language=pt-BR`;
 
-    const data = (await response.json()) as { results: (TmdbMediaRaw & { media_type?: string })[] };
-    return data.results
-      .filter((item) => item.media_type === 'movie' || item.media_type === 'tv' || mediaType !== 'all')
-      .map((item) => {
-        const itemType = (item.media_type as 'movie' | 'tv') || (mediaType === 'tv' ? 'tv' : 'movie');
-        return normalizeMedia(item, itemType);
-      });
-  } catch (error) {
-    console.error('Falha ao buscar trending TMDB:', error);
-    return [];
-  }
+      try {
+        const response = await fetchTmdb(url);
+        if (!response.ok) {
+          if (response.status === 429) {
+            console.warn('[TMDB] Rate limit atingido (HTTP 429) em trending.');
+          }
+          return [];
+        }
+
+        const data = (await response.json()) as { results: (TmdbMediaRaw & { media_type?: string })[] };
+        return data.results
+          .filter((item) => item.media_type === 'movie' || item.media_type === 'tv' || mediaType !== 'all')
+          .map((item) => {
+            const itemType = (item.media_type as 'movie' | 'tv') || (mediaType === 'tv' ? 'tv' : 'movie');
+            return normalizeMedia(item, itemType);
+          });
+      } catch (error) {
+        console.error('Falha ao buscar trending TMDB:', error);
+        return [];
+      }
+    },
+    (val) => Array.isArray(val) && val.length > 0
+  );
 }
 
 export interface TvEpisodeInfo {
@@ -247,43 +326,51 @@ export interface TvEpisodeInfo {
 }
 
 export async function fetchTvLatestEpisode(tvId: number): Promise<TvEpisodeInfo | null> {
-  const url = `${TMDB_BASE_URL}/tv/${tvId}?language=pt-BR`;
+  const cacheKey = `tmdb:tv_latest:${tvId}`;
 
-  try {
-    const response = await fetch(url, { headers: getHeaders() });
-    if (!response.ok) return null;
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_DETAILS_MS,
+    async () => {
+      const url = `${TMDB_BASE_URL}/tv/${tvId}?language=pt-BR`;
 
-    const data = (await response.json()) as {
-      name?: string;
-      poster_path?: string | null;
-      last_episode_to_air?: {
-        id: number;
-        name?: string;
-        overview?: string;
-        air_date?: string;
-        episode_number: number;
-        season_number: number;
-        still_path?: string | null;
-      } | null;
-    };
+      try {
+        const response = await fetchTmdb(url);
+        if (!response.ok) return null;
 
-    const ep = data.last_episode_to_air;
-    if (!ep) return null;
+        const data = (await response.json()) as {
+          name?: string;
+          poster_path?: string | null;
+          last_episode_to_air?: {
+            id: number;
+            name?: string;
+            overview?: string;
+            air_date?: string;
+            episode_number: number;
+            season_number: number;
+            still_path?: string | null;
+          } | null;
+        };
 
-    return {
-      id: ep.id,
-      name: ep.name || `Episódio ${ep.episode_number}`,
-      overview: ep.overview || '',
-      airDate: ep.air_date || '',
-      episodeNumber: ep.episode_number,
-      seasonNumber: ep.season_number,
-      stillUrl: ep.still_path ? `${TMDB_IMAGE_BASE}/w500${ep.still_path}` : null,
-      seriesTitle: data.name || 'Série',
-      posterUrl: data.poster_path ? `${TMDB_IMAGE_BASE}/w500${data.poster_path}` : null,
-    };
-  } catch (error) {
-    console.error('Falha ao buscar último episódio da série no TMDB:', error);
-    return null;
-  }
+        const ep = data.last_episode_to_air;
+        if (!ep) return null;
+
+        return {
+          id: ep.id,
+          name: ep.name || `Episódio ${ep.episode_number}`,
+          overview: ep.overview || '',
+          airDate: ep.air_date || '',
+          episodeNumber: ep.episode_number,
+          seasonNumber: ep.season_number,
+          stillUrl: ep.still_path ? `${TMDB_IMAGE_BASE}/w500${ep.still_path}` : null,
+          seriesTitle: data.name || 'Série',
+          posterUrl: data.poster_path ? `${TMDB_IMAGE_BASE}/w500${data.poster_path}` : null,
+        };
+      } catch (error) {
+        console.error('Falha ao buscar último episódio da série no TMDB:', error);
+        return null;
+      }
+    },
+    (val) => val !== null
+  );
 }
-

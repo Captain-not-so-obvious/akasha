@@ -163,4 +163,37 @@ describe('lib/api: apiFetch', () => {
     expect(res.status).toBe(200);
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
   });
+
+  it('DEVE aplicar trava single-flight no refreshSession quando múltiplas chamadas simultâneas recebem 401', async () => {
+    let callCount = 0;
+    globalThis.fetch = vi.fn().mockImplementation(async () => {
+      callCount++;
+      if (callCount <= 3) {
+        return new Response(JSON.stringify({ error: 'Token expirado' }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    vi.mocked(supabase.auth.refreshSession).mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      return {
+        data: {
+          session: { access_token: 'single-flight-token' } as any,
+          user: null,
+        },
+        error: null,
+      };
+    });
+
+    const [r1, r2, r3] = await Promise.all([
+      apiFetch('/wishlist'),
+      apiFetch('/recommendations'),
+      apiFetch('/notifications/unread-count'),
+    ]);
+
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(r3.status).toBe(200);
+    expect(supabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+  });
 });

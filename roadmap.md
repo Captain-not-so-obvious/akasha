@@ -317,3 +317,16 @@
 | 15.2 | **Fidelidade Visual do Card de Opções (MediaDetailsModal):** Apresentação 1:1 com metadados, streaming via JustWatch, indicador de status e os 4 botões de ação horizontais (Começar, Concluir, Avaliar, Remover) | 🟡 | Fase 4 | **Done** |
 | 15.3 | **Resiliência de Associação de Itens:** Resolução robusta de identificadores TMDB e externas em Library.tsx e Search.tsx | 🟢 | Fase 4 | **Done** |
 | 15.4 | **Bateria de Testes Automatizados:** Suíte de testes atualizada e validada com 238 testes no frontend (100% passando com Vitest) | 🟢 | 15.1–15.3 | **Done** |
+
+---
+
+## FASE 16 — Resiliência de APIs, Cache TTL Single-Flight & Otimização de Tráfego (100% Concluída)
+> 📄 **Spec:** [`specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md`](specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md)  
+**Objetivo:** Eliminar rajadas de requisições externas em produção, mitigar bloqueios HTTP 429 nas APIs gratuitas (TMDB, IGDB, Google Books, Supabase Auth) e estabilizar a renovação de sessão e a navegação SPA.
+
+| # | Feature | Complexidade | Dependência | Status |
+|---|---|---|---|---|
+| 16.1 | **Cache TTL & Single-Flight no Backend (`cache.ts`):** Cache em memória com limite FIFO, deduplicação *in-flight*, timeouts em TMDB/IGDB e invalidação cirúrgica por usuário ao alterar a biblioteca | 🔴 | Fases 2, 7, 8, 9 | **Done** |
+| 16.2 | **Cooldown de Episódios & Proxy/Auth (`server.ts`, `auth.routes.ts`):** `trustProxy: true` no Fastify, JWT stateless em `GET /auth/me` e cooldown de 4h em `checkNewEpisodesForWatching` | 🟡 | Fase 2, 13 | **Done** |
+| 16.3 | **Otimizações SPA (`App.tsx`, `api.ts`, `Search.tsx`):** Shell persistente de rotas protegidas, trava *single-flight* no `refreshSession()` e *lazy loading* de populares por aba na Busca | 🟡 | Fase 3 | **Done** |
+| 16.4 | **Cobertura de Testes Automatizados:** Testes unitários de `TtlCache`, deduplicação/não-cacheamento de 429 no TMDB, cooldown de episódios, single-flight de sessão e `enabled=false` nos hooks de busca | 🟡 | 16.1–16.3 | **Done** |

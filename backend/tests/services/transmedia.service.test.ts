@@ -5,6 +5,7 @@ import {
   getUserTransmediaRecommendations,
   getUserArchiveStats,
   CANONICAL_FRANCHISES,
+  _clearTransmediaCacheForTesting,
 } from '../../src/services/transmedia.service.js';
 import { prisma } from '../../src/lib/prisma.js';
 
@@ -50,6 +51,7 @@ describe('Transmedia Service - Unit Tests', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    _clearTransmediaCacheForTesting();
   });
 
   describe('extractFranchiseCoreTitle', () => {

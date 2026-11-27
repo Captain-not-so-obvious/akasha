@@ -7,6 +7,7 @@ import {
   fetchPopularBooks,
   searchBooksByAuthor,
   searchBooksBySubject,
+  _clearBooksCacheForTesting,
 } from '../../src/services/books.service.js';
 
 describe('Books Service (Google Books API)', () => {
@@ -14,6 +15,7 @@ describe('Books Service (Google Books API)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    _clearBooksCacheForTesting();
   });
 
   afterEach(() => {

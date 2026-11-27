@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   calculateBookWeight,
   getUserBookRecommendations,
+  _clearBookRecommendationCacheForTesting,
 } from '../../src/services/book-recommendation.service.js';
 import { prisma } from '../../src/lib/prisma.js';
 import * as booksService from '../../src/services/books.service.js';
@@ -25,6 +26,7 @@ describe('Book Recommendation Service - Unit Tests', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    _clearBookRecommendationCacheForTesting();
   });
 
   describe('calculateBookWeight', () => {

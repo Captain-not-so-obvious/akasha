@@ -1,3 +1,12 @@
+import { apiCache } from '../lib/cache.js';
+
+const CACHE_TTL_BOOKS_SEARCH_MS = 1000 * 60 * 10; // 10 minutos
+const CACHE_TTL_BOOKS_DETAILS_MS = 1000 * 60 * 30; // 30 minutos
+
+export function _clearBooksCacheForTesting(): void {
+  apiCache.deleteByPrefix('books:');
+}
+
 export interface BookDetails {
   id: string; // Google Books Volume ID ou Open Library Work ID
   title: string;
@@ -311,51 +320,60 @@ export async function searchBooks(query: string, limit = 12): Promise<BookDetail
   if (!trimmed) return [];
 
   const maxResults = Math.min(Math.max(limit, 1), 40);
-  const apiKeyParam = getApiKeyParam();
+  const cacheKey = `books:search:${maxResults}:${trimmed.toLowerCase()}`;
 
-  // Detecta se é busca por ISBN puro (apenas dígitos e hífens)
-  const isIsbnOnly = /^[0-9-]{10,17}$/.test(trimmed) || /^isbn:/i.test(trimmed);
-  const formattedQuery = isIsbnOnly
-    ? /^isbn:/i.test(trimmed)
-      ? trimmed
-      : `isbn:${trimmed.replace(/-/g, '')}`
-    : trimmed;
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_BOOKS_SEARCH_MS,
+    async () => {
+      const apiKeyParam = getApiKeyParam();
 
-  try {
-    // 1. Tenta a busca no Google Books com langRestrict=pt para priorizar edições em português
-    const primaryUrl = isIsbnOnly
-      ? `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(formattedQuery)}&maxResults=${maxResults}${apiKeyParam}`
-      : `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(formattedQuery)}&langRestrict=pt&maxResults=${maxResults}${apiKeyParam}`;
+      // Detecta se é busca por ISBN puro (apenas dígitos e hífens)
+      const isIsbnOnly = /^[0-9-]{10,17}$/.test(trimmed) || /^isbn:/i.test(trimmed);
+      const formattedQuery = isIsbnOnly
+        ? /^isbn:/i.test(trimmed)
+          ? trimmed
+          : `isbn:${trimmed.replace(/-/g, '')}`
+        : trimmed;
 
-    const res = await fetch(primaryUrl);
-    if (res.ok) {
-      const data = (await res.json()) as GoogleBooksResponse;
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        return data.items.map(normalizeGoogleBook);
-      }
+      try {
+        // 1. Tenta a busca no Google Books com langRestrict=pt para priorizar edições em português
+        const primaryUrl = isIsbnOnly
+          ? `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(formattedQuery)}&maxResults=${maxResults}${apiKeyParam}`
+          : `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(formattedQuery)}&langRestrict=pt&maxResults=${maxResults}${apiKeyParam}`;
 
-      // Se não retornou nada com langRestrict=pt e não era ISBN, tenta sem restrição de idioma
-      if (!isIsbnOnly) {
-        const fallbackUrl = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(formattedQuery)}&maxResults=${maxResults}${apiKeyParam}`;
-        const fallbackRes = await fetch(fallbackUrl);
-        if (fallbackRes.ok) {
-          const fallbackData = (await fallbackRes.json()) as GoogleBooksResponse;
-          if (Array.isArray(fallbackData.items) && fallbackData.items.length > 0) {
-            return fallbackData.items.map(normalizeGoogleBook);
+        const res = await fetch(primaryUrl);
+        if (res.ok) {
+          const data = (await res.json()) as GoogleBooksResponse;
+          if (Array.isArray(data.items) && data.items.length > 0) {
+            return data.items.map(normalizeGoogleBook);
           }
-        }
-      }
-    } else {
-      console.warn(
-        `[Books Service] Google Books retornou HTTP ${res.status} (cota excedida ou ausência de GOOGLE_BOOKS_API_KEY). Acionando fallback Open Library...`
-      );
-    }
-  } catch (error) {
-    console.warn('[Books Service] Falha na requisição ao Google Books. Acionando fallback Open Library:', error);
-  }
 
-  // 2. Fallback resiliente: Open Library API (sempre aberto, gratuito e sem exigência de API Key)
-  return searchOpenLibrary(query, limit);
+          // Se não retornou nada com langRestrict=pt e não era ISBN, tenta sem restrição de idioma
+          if (!isIsbnOnly) {
+            const fallbackUrl = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(formattedQuery)}&maxResults=${maxResults}${apiKeyParam}`;
+            const fallbackRes = await fetch(fallbackUrl);
+            if (fallbackRes.ok) {
+              const fallbackData = (await fallbackRes.json()) as GoogleBooksResponse;
+              if (Array.isArray(fallbackData.items) && fallbackData.items.length > 0) {
+                return fallbackData.items.map(normalizeGoogleBook);
+              }
+            }
+          }
+        } else {
+          console.warn(
+            `[Books Service] Google Books retornou HTTP ${res.status} (cota excedida ou ausência de GOOGLE_BOOKS_API_KEY). Acionando fallback Open Library...`
+          );
+        }
+      } catch (error) {
+        console.warn('[Books Service] Falha na requisição ao Google Books. Acionando fallback Open Library:', error);
+      }
+
+      // 2. Fallback resiliente: Open Library API (sempre aberto, gratuito e sem exigência de API Key)
+      return searchOpenLibrary(query, limit);
+    },
+    (val) => Array.isArray(val) && val.length > 0
+  );
 }
 
 /**
@@ -365,34 +383,43 @@ export async function fetchBookDetails(volumeId: string): Promise<BookDetails | 
   const cleanId = volumeId.trim();
   if (!cleanId) return null;
 
-  // Se o ID for característico do Open Library (começa com OL ou /works/)
-  if (cleanId.startsWith('OL') || cleanId.startsWith('/works/')) {
-    return fetchOpenLibraryBookDetails(cleanId);
-  }
+  const cacheKey = `books:details:${cleanId}`;
 
-  const apiKeyParam = process.env.GOOGLE_BOOKS_API_KEY
-    ? `?key=${encodeURIComponent(process.env.GOOGLE_BOOKS_API_KEY)}`
-    : '';
-
-  try {
-    const url = `${GOOGLE_BOOKS_BASE_URL}/${encodeURIComponent(cleanId)}${apiKeyParam}`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const item = (await res.json()) as GoogleBooksVolumeItem;
-      if (item && item.id) {
-        return normalizeGoogleBook(item);
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_BOOKS_DETAILS_MS,
+    async () => {
+      // Se o ID for característico do Open Library (começa com OL ou /works/)
+      if (cleanId.startsWith('OL') || cleanId.startsWith('/works/')) {
+        return fetchOpenLibraryBookDetails(cleanId);
       }
-    } else if (res.status === 404) {
-      return null;
-    } else {
-      console.warn(`[Books Service] Google Books retornou HTTP ${res.status} para livro ${cleanId}. Tentando Open Library...`);
-    }
-  } catch (error) {
-    console.warn(`[Books Service] Erro ao buscar livro ${cleanId} no Google Books:`, error);
-  }
 
-  // Fallback se não encontrado no Google Books
-  return fetchOpenLibraryBookDetails(cleanId);
+      const apiKeyParam = process.env.GOOGLE_BOOKS_API_KEY
+        ? `?key=${encodeURIComponent(process.env.GOOGLE_BOOKS_API_KEY)}`
+        : '';
+
+      try {
+        const url = `${GOOGLE_BOOKS_BASE_URL}/${encodeURIComponent(cleanId)}${apiKeyParam}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const item = (await res.json()) as GoogleBooksVolumeItem;
+          if (item && item.id) {
+            return normalizeGoogleBook(item);
+          }
+        } else if (res.status === 404) {
+          return null;
+        } else {
+          console.warn(`[Books Service] Google Books retornou HTTP ${res.status} para livro ${cleanId}. Tentando Open Library...`);
+        }
+      } catch (error) {
+        console.warn(`[Books Service] Erro ao buscar livro ${cleanId} no Google Books:`, error);
+      }
+
+      // Fallback se não encontrado no Google Books
+      return fetchOpenLibraryBookDetails(cleanId);
+    },
+    (val) => val !== null
+  );
 }
 
 /**
@@ -400,25 +427,34 @@ export async function fetchBookDetails(volumeId: string): Promise<BookDetails | 
  */
 export async function fetchPopularBooks(limit = 12): Promise<BookDetails[]> {
   const maxResults = Math.min(Math.max(limit, 1), 40);
-  const apiKeyParam = getApiKeyParam();
+  const cacheKey = `books:popular:${maxResults}`;
 
-  try {
-    const query = 'subject:Fiction OR subject:Literature OR "Machado de Assis" OR "Clarice Lispector"';
-    const url = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(query)}&langRestrict=pt&orderBy=relevance&maxResults=${maxResults}${apiKeyParam}`;
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_BOOKS_DETAILS_MS,
+    async () => {
+      const apiKeyParam = getApiKeyParam();
 
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = (await res.json()) as GoogleBooksResponse;
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        return data.items.map(normalizeGoogleBook);
+      try {
+        const query = 'subject:Fiction OR subject:Literature OR "Machado de Assis" OR "Clarice Lispector"';
+        const url = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(query)}&langRestrict=pt&orderBy=relevance&maxResults=${maxResults}${apiKeyParam}`;
+
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = (await res.json()) as GoogleBooksResponse;
+          if (Array.isArray(data.items) && data.items.length > 0) {
+            return data.items.map(normalizeGoogleBook);
+          }
+        }
+      } catch (error) {
+        console.warn('[Books Service] Falha ao buscar populares no Google Books. Acionando fallback Open Library:', error);
       }
-    }
-  } catch (error) {
-    console.warn('[Books Service] Falha ao buscar populares no Google Books. Acionando fallback Open Library:', error);
-  }
 
-  // Fallback Open Library para clássicos populares
-  return searchOpenLibrary('Machado de Assis OR Tolkien OR Clarice Lispector OR George Orwell', limit);
+      // Fallback Open Library para clássicos populares
+      return searchOpenLibrary('Machado de Assis OR Tolkien OR Clarice Lispector OR George Orwell', limit);
+    },
+    (val) => Array.isArray(val) && val.length > 0
+  );
 }
 
 /**
@@ -429,25 +465,34 @@ export async function searchBooksByAuthor(author: string, limit = 8): Promise<Bo
   if (!cleanAuthor) return [];
 
   const maxResults = Math.min(Math.max(limit, 1), 40);
-  const apiKeyParam = getApiKeyParam();
+  const cacheKey = `books:author:${maxResults}:${cleanAuthor.toLowerCase()}`;
 
-  try {
-    const query = `inauthor:"${cleanAuthor}"`;
-    const url = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(query)}&langRestrict=pt&orderBy=relevance&maxResults=${maxResults}${apiKeyParam}`;
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_BOOKS_DETAILS_MS,
+    async () => {
+      const apiKeyParam = getApiKeyParam();
 
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = (await res.json()) as GoogleBooksResponse;
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        return data.items.map(normalizeGoogleBook);
+      try {
+        const query = `inauthor:"${cleanAuthor}"`;
+        const url = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(query)}&langRestrict=pt&orderBy=relevance&maxResults=${maxResults}${apiKeyParam}`;
+
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = (await res.json()) as GoogleBooksResponse;
+          if (Array.isArray(data.items) && data.items.length > 0) {
+            return data.items.map(normalizeGoogleBook);
+          }
+        }
+      } catch {
+        // Silencia e recorre ao fallback Open Library
       }
-    }
-  } catch {
-    // Silencia e recorre ao fallback Open Library
-  }
 
-  // Fallback Open Library por autor
-  return searchOpenLibrary(`author:"${cleanAuthor}"`, limit);
+      // Fallback Open Library por autor
+      return searchOpenLibrary(`author:"${cleanAuthor}"`, limit);
+    },
+    (val) => Array.isArray(val) && val.length > 0
+  );
 }
 
 /**
@@ -458,23 +503,32 @@ export async function searchBooksBySubject(subject: string, limit = 8): Promise<
   if (!cleanSubject) return [];
 
   const maxResults = Math.min(Math.max(limit, 1), 40);
-  const apiKeyParam = getApiKeyParam();
+  const cacheKey = `books:subject:${maxResults}:${cleanSubject.toLowerCase()}`;
 
-  try {
-    const query = `subject:"${cleanSubject}"`;
-    const url = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(query)}&langRestrict=pt&orderBy=relevance&maxResults=${maxResults}${apiKeyParam}`;
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_BOOKS_DETAILS_MS,
+    async () => {
+      const apiKeyParam = getApiKeyParam();
 
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = (await res.json()) as GoogleBooksResponse;
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        return data.items.map(normalizeGoogleBook);
+      try {
+        const query = `subject:"${cleanSubject}"`;
+        const url = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(query)}&langRestrict=pt&orderBy=relevance&maxResults=${maxResults}${apiKeyParam}`;
+
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = (await res.json()) as GoogleBooksResponse;
+          if (Array.isArray(data.items) && data.items.length > 0) {
+            return data.items.map(normalizeGoogleBook);
+          }
+        }
+      } catch {
+        // Silencia e recorre ao fallback Open Library
       }
-    }
-  } catch {
-    // Silencia e recorre ao fallback Open Library
-  }
 
-  // Fallback Open Library por assunto
-  return searchOpenLibrary(`subject:"${cleanSubject}"`, limit);
+      // Fallback Open Library por assunto
+      return searchOpenLibrary(`subject:"${cleanSubject}"`, limit);
+    },
+    (val) => Array.isArray(val) && val.length > 0
+  );
 }

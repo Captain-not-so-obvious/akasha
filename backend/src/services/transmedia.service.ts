@@ -1,4 +1,11 @@
 import { prisma } from '../lib/prisma.js';
+import { apiCache } from '../lib/cache.js';
+
+const CACHE_TTL_TRANSMEDIA_RECS_MS = 1000 * 60 * 15; // 15 minutos
+
+export function _clearTransmediaCacheForTesting(): void {
+  apiCache.deleteByPrefix('rec:transmedia:');
+}
 import {
   TransmediaDomain,
   TransmediaRecommendationItem,
@@ -779,6 +786,20 @@ export async function searchDynamicTransmediaCrossDomain(
 export async function getUserTransmediaRecommendations(
   userId: string,
   limit: number = 10
+): Promise<TransmediaRecommendationItem[]> {
+  const cacheKey = `rec:transmedia:${userId}:${limit}`;
+
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_TRANSMEDIA_RECS_MS,
+    () => computeUserTransmediaRecommendations(userId, limit),
+    (val) => Array.isArray(val) && val.length > 0
+  );
+}
+
+async function computeUserTransmediaRecommendations(
+  userId: string,
+  limit: number
 ): Promise<TransmediaRecommendationItem[]> {
   // 1. Busca todos os itens da wishlist do usuário
   const userItems = await prisma.wishlist.findMany({

@@ -1,8 +1,21 @@
 import { FastifyPluginAsync } from 'fastify';
+import jwt from 'jsonwebtoken';
 
 interface AuthSessionBody {
   access_token: string;
   refresh_token: string;
+}
+
+interface SupabaseJwtPayload {
+  sub: string;
+  email?: string;
+  role?: string;
+  user_metadata?: {
+    avatar_url?: string;
+    picture?: string;
+    full_name?: string;
+    name?: string;
+  };
 }
 
 export const authRoutes: FastifyPluginAsync = async (fastify) => {
@@ -32,7 +45,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   // Rota chamada pelo frontend no logout
-  fastify.delete('/session', async (request, reply) => {
+  fastify.delete('/session', async (_request, reply) => {
     const cookieOptions = {
       path: '/',
       httpOnly: true,
@@ -67,27 +80,48 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
     const supabaseUrl = process.env.SUPABASE_URL;
     const anonKey = process.env.SUPABASE_ANON_KEY;
+    const jwtSecret = process.env.SUPABASE_JWT_SECRET;
 
     try {
       let authenticatedUser: unknown = null;
 
       for (const token of candidateTokens) {
-        const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            apikey: anonKey || '',
-          },
-        });
+        // 1. Validação local (stateless) primeiro para evitar chamadas externas ao Supabase Auth a cada reload
+        if (jwtSecret) {
+          try {
+            const decoded = jwt.verify(token, jwtSecret) as SupabaseJwtPayload;
+            if (decoded?.sub) {
+              authenticatedUser = {
+                id: decoded.sub,
+                email: decoded.email,
+                role: decoded.role,
+                user_metadata: decoded.user_metadata ?? {},
+              };
+              break;
+            }
+          } catch {
+            // Fallback remoto se o JWT local falhar ou estiver rotacionado
+          }
+        }
 
-        if (res.ok) {
-          authenticatedUser = await res.json();
-          break;
+        if (supabaseUrl) {
+          const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              apikey: anonKey || '',
+            },
+          });
+
+          if (res.ok) {
+            authenticatedUser = await res.json();
+            break;
+          }
         }
       }
 
       // Se falhou mas temos refresh_token em cookie, tenta renovar a sessão
-      if (!authenticatedUser && request.cookies?.refresh_token) {
+      if (!authenticatedUser && request.cookies?.refresh_token && supabaseUrl) {
         try {
           const refreshRes = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
             method: 'POST',
@@ -127,7 +161,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       return reply.send({ user: authenticatedUser });
-    } catch (err) {
+    } catch {
       return reply.status(500).send({ error: 'Erro ao validar sessão' });
     }
   });

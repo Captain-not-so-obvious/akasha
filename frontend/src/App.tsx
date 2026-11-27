@@ -1,5 +1,6 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { AuthProvider } from './hooks/useAuth';
+import { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Outlet } from 'react-router-dom';
+import { AuthProvider, useAuth } from './hooks/useAuth';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { Login } from './pages/Login';
 import { OAuthAuthorize } from './pages/OAuthAuthorize';
@@ -11,26 +12,20 @@ import { Library } from './pages/Library';
 import { Profile } from './pages/Profile';
 import { TransmediaPage } from './pages/Transmedia';
 import { Social } from './pages/Social';
-
 import { Navbar } from './components/ui/Navbar';
 
-function Layout({ children }: { children: React.ReactNode }) {
+function Layout({ children }: { children?: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-[var(--color-floresta-negra)] text-[var(--color-seda-milharal)] p-4 md:p-8 flex flex-col md:flex-row">
       <Navbar />
 
       {/* Main Content */}
       <main className="flex-1 min-w-0">
-        {children}
+        {children ?? <Outlet />}
       </main>
     </div>
   );
 }
-
-
-
-import { useEffect } from 'react';
-import { useAuth } from './hooks/useAuth';
 
 function OAuthRedirectGuard({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
@@ -54,7 +49,11 @@ function OAuthRedirectGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function ProtectedLayout({ children }: { children: React.ReactNode }) {
+/**
+ * Shell protegido persistente: evita remontagem da Navbar e do ConsentGate
+ * durante transições de rota, evitando disparos repetidos de notificações e consentimento.
+ */
+function ProtectedLayout({ children }: { children?: React.ReactNode }) {
   return (
     <ProtectedRoute>
       <ConsentGate>
@@ -76,17 +75,18 @@ export default function App() {
             <Route path="/privacidade" element={<PrivacyPolicy />} />
             <Route path="/termos" element={<TermsOfUse />} />
 
-            {/* Rotas Privadas/Protegidas */}
-            <Route path="/" element={<ProtectedLayout><Library /></ProtectedLayout>} />
-            <Route path="/library" element={<ProtectedLayout><Library /></ProtectedLayout>} />
-            <Route path="/profile" element={<ProtectedLayout><Profile /></ProtectedLayout>} />
-            <Route path="/search" element={<ProtectedLayout><SearchPage /></ProtectedLayout>} />
-            <Route path="/transmedia" element={<ProtectedLayout><TransmediaPage /></ProtectedLayout>} />
-            <Route path="/social" element={<ProtectedLayout><Social /></ProtectedLayout>} />
+            {/* Rotas Privadas/Protegidas com Shell Persistente */}
+            <Route element={<ProtectedLayout />}>
+              <Route path="/" element={<Library />} />
+              <Route path="/library" element={<Library />} />
+              <Route path="/profile" element={<Profile />} />
+              <Route path="/search" element={<SearchPage />} />
+              <Route path="/transmedia" element={<TransmediaPage />} />
+              <Route path="/social" element={<Social />} />
+            </Route>
           </Routes>
         </BrowserRouter>
       </OAuthRedirectGuard>
     </AuthProvider>
   );
 }
-

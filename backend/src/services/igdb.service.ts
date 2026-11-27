@@ -1,3 +1,10 @@
+import { apiCache } from '../lib/cache.js';
+
+const IGDB_TIMEOUT_MS = 8000;
+const CACHE_TTL_IGDB_SEARCH_MS = 1000 * 60 * 10; // 10 minutos
+const CACHE_TTL_IGDB_TRENDING_MS = 1000 * 60 * 15; // 15 minutos
+const CACHE_TTL_IGDB_DETAILS_MS = 1000 * 60 * 30; // 30 minutos
+
 export interface GameDetails {
   id: string;
   title: string;
@@ -24,6 +31,7 @@ let cachedTwitchToken: { token: string; expiresAt: number } | null = null;
 
 export function _clearTwitchTokenCacheForTesting(): void {
   cachedTwitchToken = null;
+  apiCache.deleteByPrefix('igdb:');
 }
 
 /**
@@ -85,145 +93,156 @@ async function getTwitchAccessToken(): Promise<string | null> {
  * e enriquece os metadados oficiais com a IGDB API em tempo real.
  */
 export async function fetchTwitchTrendingGames(limit = 10): Promise<GameDetails[]> {
-  const isProduction = process.env.NODE_ENV === 'production';
-  const token = await getTwitchAccessToken();
-  const clientId = process.env.TWITCH_CLIENT_ID || process.env.IGDB_CLIENT_ID;
+  const cacheKey = `igdb:trending:${limit}`;
 
-  if (!token || !clientId) {
-    if (isProduction) {
-      console.error('[IGDB/Twitch] Credenciais da Twitch ausentes em produção.');
-    }
-    return [];
-  }
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_IGDB_TRENDING_MS,
+    async () => {
+      const isProduction = process.env.NODE_ENV === 'production';
+      const token = await getTwitchAccessToken();
+      const clientId = process.env.TWITCH_CLIENT_ID || process.env.IGDB_CLIENT_ID;
 
-  try {
-    // 1. Consulta os jogos mais assistidos e em alta na Twitch Helix API
-    const twitchLimit = Math.min(Math.max(limit * 2, 20), 100);
-    const twitchRes = await fetch(`https://api.twitch.tv/helix/games/top?first=${twitchLimit}`, {
-      headers: {
-        'Client-ID': clientId,
-        Authorization: `Bearer ${token}`,
-      },
-    });
+      if (!token || !clientId) {
+        if (isProduction) {
+          console.error('[IGDB/Twitch] Credenciais da Twitch ausentes em produção.');
+        }
+        return [];
+      }
 
-    if (!twitchRes.ok) {
-      console.error(`[Twitch Helix] Erro ao consultar top games: ${twitchRes.status}`);
-      return [];
-    }
+      try {
+        // 1. Consulta os jogos mais assistidos e em alta na Twitch Helix API
+        const twitchLimit = Math.min(Math.max(limit * 2, 20), 100);
+        const twitchRes = await fetch(`https://api.twitch.tv/helix/games/top?first=${twitchLimit}`, {
+          headers: {
+            'Client-ID': clientId,
+            Authorization: `Bearer ${token}`,
+          },
+          signal: AbortSignal.timeout(IGDB_TIMEOUT_MS),
+        });
 
-    const twitchData = (await twitchRes.json()) as {
-      data?: Array<{
-        id: string;
-        name: string;
-        box_art_url: string;
-        igdb_id?: string;
-      }>;
-    };
+        if (!twitchRes.ok) {
+          console.error(`[Twitch Helix] Erro ao consultar top games: ${twitchRes.status}`);
+          return [];
+        }
 
-    if (!twitchData.data || !Array.isArray(twitchData.data)) {
-      return [];
-    }
+        const twitchData = (await twitchRes.json()) as {
+          data?: Array<{
+            id: string;
+            name: string;
+            box_art_url: string;
+            igdb_id?: string;
+          }>;
+        };
 
-    // 2. Filtra categorias que não são jogos reais (Just Chatting, Slots, IRL, etc.)
-    const validTwitchItems = twitchData.data.filter((item) => {
-      const lower = item.name.toLowerCase().trim();
-      return !NON_GAME_CATEGORIES.has(lower);
-    });
+        if (!twitchData.data || !Array.isArray(twitchData.data)) {
+          return [];
+        }
 
-    // 3. Extrai IDs do IGDB mapeados pela Twitch
-    const igdbIds = validTwitchItems
-      .map((item) => item.igdb_id)
-      .filter((id): id is string => Boolean(id && id.trim() !== ''));
+        // 2. Filtra categorias que não são jogos reais (Just Chatting, Slots, IRL, etc.)
+        const validTwitchItems = twitchData.data.filter((item) => {
+          const lower = item.name.toLowerCase().trim();
+          return !NON_GAME_CATEGORIES.has(lower);
+        });
 
-    if (igdbIds.length > 0) {
-      // 4. Consulta a IGDB API em lote para trazer capas, sinopses, gêneros e notas oficiais
-      const igdbQuery = `
-        where id = (${igdbIds.join(',')}) & cover != null;
-        fields id, name, slug, summary, cover.url, screenshots.url, first_release_date, genres.name, platforms.name, total_rating, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, similar_games;
-        limit ${igdbIds.length};
-      `;
+        // 3. Extrai IDs do IGDB mapeados pela Twitch
+        const igdbIds = validTwitchItems
+          .map((item) => item.igdb_id)
+          .filter((id): id is string => Boolean(id && id.trim() !== ''));
 
-      const igdbRes = await fetch('https://api.igdb.com/v4/games', {
-        method: 'POST',
-        headers: {
-          'Client-ID': clientId,
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'text/plain',
-        },
-        body: igdbQuery,
-      });
+        if (igdbIds.length > 0) {
+          // 4. Consulta a IGDB API em lote para trazer capas, sinopses, gêneros e notas oficiais
+          const igdbQuery = `
+            where id = (${igdbIds.join(',')}) & cover != null;
+            fields id, name, slug, summary, cover.url, screenshots.url, first_release_date, genres.name, platforms.name, total_rating, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, similar_games;
+            limit ${igdbIds.length};
+          `;
 
-      if (igdbRes.ok) {
-        const rawGames = (await igdbRes.json()) as Array<{
-          id: number;
-          name: string;
-          slug?: string;
-          summary?: string;
-          cover?: { url?: string };
-          screenshots?: Array<{ url?: string }>;
-          first_release_date?: number;
-          genres?: Array<{ name: string }>;
-          platforms?: Array<{ name: string }>;
-          total_rating?: number;
-          similar_games?: number[];
-        }>;
+          const igdbRes = await fetch('https://api.igdb.com/v4/games', {
+            method: 'POST',
+            headers: {
+              'Client-ID': clientId,
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'text/plain',
+            },
+            body: igdbQuery,
+            signal: AbortSignal.timeout(IGDB_TIMEOUT_MS),
+          });
 
-        if (Array.isArray(rawGames) && rawGames.length > 0) {
-          const igdbMap = new Map<string, GameDetails>();
-          for (const g of rawGames) {
-            igdbMap.set(String(g.id), {
-              id: String(g.id),
-              title: g.name,
-              slug: g.slug,
-              summary: g.summary,
-              coverUrl: g.cover?.url
-                ? `https:${g.cover.url.replace('t_thumb', 't_cover_big')}`
-                : null,
-              backdropUrl: g.screenshots?.[0]?.url
-                ? `https:${g.screenshots[0].url.replace('t_thumb', 't_screenshot_big')}`
-                : null,
-              releaseYear: g.first_release_date
-                ? new Date(g.first_release_date * 1000).getFullYear()
-                : null,
-              genres: g.genres?.map((item) => item.name) || [],
-              platforms: g.platforms?.map((item) => item.name) || [],
-              rating: g.total_rating ? Math.round(g.total_rating) : undefined,
-              similarGameIds: g.similar_games?.map(String) || [],
-            });
-          }
+          if (igdbRes.ok) {
+            const rawGames = (await igdbRes.json()) as Array<{
+              id: number;
+              name: string;
+              slug?: string;
+              summary?: string;
+              cover?: { url?: string };
+              screenshots?: Array<{ url?: string }>;
+              first_release_date?: number;
+              genres?: Array<{ name: string }>;
+              platforms?: Array<{ name: string }>;
+              total_rating?: number;
+              similar_games?: number[];
+            }>;
 
-          // Mantém rigorosamente a ordem de tendência da Twitch
-          const orderedGames: GameDetails[] = [];
-          for (const twitchItem of validTwitchItems) {
-            if (twitchItem.igdb_id && igdbMap.has(twitchItem.igdb_id)) {
-              orderedGames.push(igdbMap.get(twitchItem.igdb_id)!);
+            if (Array.isArray(rawGames) && rawGames.length > 0) {
+              const igdbMap = new Map<string, GameDetails>();
+              for (const g of rawGames) {
+                igdbMap.set(String(g.id), {
+                  id: String(g.id),
+                  title: g.name,
+                  slug: g.slug,
+                  summary: g.summary,
+                  coverUrl: g.cover?.url
+                    ? `https:${g.cover.url.replace('t_thumb', 't_cover_big')}`
+                    : null,
+                  backdropUrl: g.screenshots?.[0]?.url
+                    ? `https:${g.screenshots[0].url.replace('t_thumb', 't_screenshot_big')}`
+                    : null,
+                  releaseYear: g.first_release_date
+                    ? new Date(g.first_release_date * 1000).getFullYear()
+                    : null,
+                  genres: g.genres?.map((item) => item.name) || [],
+                  platforms: g.platforms?.map((item) => item.name) || [],
+                  rating: g.total_rating ? Math.round(g.total_rating) : undefined,
+                  similarGameIds: g.similar_games?.map(String) || [],
+                });
+              }
+
+              // Mantém rigorosamente a ordem de tendência da Twitch
+              const orderedGames: GameDetails[] = [];
+              for (const twitchItem of validTwitchItems) {
+                if (twitchItem.igdb_id && igdbMap.has(twitchItem.igdb_id)) {
+                  orderedGames.push(igdbMap.get(twitchItem.igdb_id)!);
+                }
+                if (orderedGames.length >= limit) break;
+              }
+
+              if (orderedGames.length > 0) {
+                return orderedGames;
+              }
             }
-            if (orderedGames.length >= limit) break;
-          }
-
-          if (orderedGames.length > 0) {
-            return orderedGames;
           }
         }
-      }
-    }
 
-    // 5. Fallback dinâmico: se a IGDB estiver inacessível, mas a Twitch Helix respondeu
-    return validTwitchItems.slice(0, limit).map((item) => ({
-      id: item.igdb_id || item.id,
-      title: item.name,
-      coverUrl: item.box_art_url.replace('{width}x{height}', '600x800'),
-      backdropUrl: null,
-      releaseYear: null,
-      genres: ['Tendência Twitch'],
-      platforms: [],
-      rating: undefined,
-      similarGameIds: [],
-    }));
-  } catch (err) {
-    console.error('[Twitch/IGDB] Erro ao buscar tendências na Twitch:', err);
-    return [];
-  }
+        // 5. Fallback dinâmico: se a IGDB estiver inacessível, mas a Twitch Helix respondeu
+        return validTwitchItems.slice(0, limit).map((item) => ({
+          id: item.igdb_id || item.id,
+          title: item.name,
+          coverUrl: item.box_art_url.replace('{width}x{height}', '600x800'),
+          backdropUrl: null,
+          releaseYear: null,
+          genres: ['Tendência Twitch'],
+          platforms: [],
+          rating: undefined,
+          similarGameIds: [],
+        }));
+      } catch (err) {
+        console.error('[Twitch/IGDB] Erro ao buscar tendências na Twitch:', err);
+        return [];
+      }
+    },
+    (val) => Array.isArray(val) && val.length > 0
+  );
 }
 
 /**
@@ -240,9 +259,6 @@ export async function fetchPopularGames(limit = 10): Promise<GameDetails[]> {
  */
 export async function searchGames(query: string, limit = 10): Promise<GameDetails[]> {
   const isProduction = process.env.NODE_ENV === 'production';
-  const token = await getTwitchAccessToken();
-  const clientId = process.env.TWITCH_CLIENT_ID || process.env.IGDB_CLIENT_ID;
-
   const sanitizedQuery = query.replace(/["';\r\n\\]/g, ' ').trim();
 
   // Se não foi fornecido termo de busca válido, exibe as tendências ao vivo da Twitch
@@ -250,60 +266,73 @@ export async function searchGames(query: string, limit = 10): Promise<GameDetail
     return fetchTwitchTrendingGames(limit);
   }
 
-  if (token && clientId) {
-    try {
-      const igdbQuery = `
-        search "${sanitizedQuery}";
-        fields id, name, slug, summary, cover.url, screenshots.url, first_release_date, genres.name, platforms.name, total_rating, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, similar_games;
-        limit ${limit};
-      `;
+  const cacheKey = `igdb:search:${limit}:${sanitizedQuery.toLowerCase()}`;
 
-      const res = await fetch('https://api.igdb.com/v4/games', {
-        method: 'POST',
-        headers: {
-          'Client-ID': clientId,
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'text/plain',
-        },
-        body: igdbQuery,
-      });
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_IGDB_SEARCH_MS,
+    async () => {
+      const token = await getTwitchAccessToken();
+      const clientId = process.env.TWITCH_CLIENT_ID || process.env.IGDB_CLIENT_ID;
 
-      if (res.ok) {
-        const rawGames = (await res.json()) as unknown;
+      if (token && clientId) {
+        try {
+          const igdbQuery = `
+            search "${sanitizedQuery}";
+            fields id, name, slug, summary, cover.url, screenshots.url, first_release_date, genres.name, platforms.name, total_rating, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, similar_games;
+            limit ${limit};
+          `;
 
-        if (Array.isArray(rawGames)) {
-          return rawGames.map((g) => ({
-            id: String(g.id),
-            title: g.name,
-            slug: g.slug,
-            summary: g.summary,
-            coverUrl: g.cover?.url
-              ? `https:${g.cover.url.replace('t_thumb', 't_cover_big')}`
-              : null,
-            backdropUrl: g.screenshots?.[0]?.url
-              ? `https:${g.screenshots[0].url.replace('t_thumb', 't_screenshot_big')}`
-              : null,
-            releaseYear: g.first_release_date
-              ? new Date(g.first_release_date * 1000).getFullYear()
-              : null,
-            genres: g.genres?.map((item: { name: string }) => item.name) || [],
-            platforms: g.platforms?.map((item: { name: string }) => item.name) || [],
-            rating: g.total_rating ? Math.round(g.total_rating) : undefined,
-            similarGameIds: g.similar_games?.map(String) || [],
-          }));
+          const res = await fetch('https://api.igdb.com/v4/games', {
+            method: 'POST',
+            headers: {
+              'Client-ID': clientId,
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'text/plain',
+            },
+            body: igdbQuery,
+            signal: AbortSignal.timeout(IGDB_TIMEOUT_MS),
+          });
+
+          if (res.ok) {
+            const rawGames = (await res.json()) as unknown;
+
+            if (Array.isArray(rawGames)) {
+              return rawGames.map((g) => ({
+                id: String(g.id),
+                title: g.name,
+                slug: g.slug,
+                summary: g.summary,
+                coverUrl: g.cover?.url
+                  ? `https:${g.cover.url.replace('t_thumb', 't_cover_big')}`
+                  : null,
+                backdropUrl: g.screenshots?.[0]?.url
+                  ? `https:${g.screenshots[0].url.replace('t_thumb', 't_screenshot_big')}`
+                  : null,
+                releaseYear: g.first_release_date
+                  ? new Date(g.first_release_date * 1000).getFullYear()
+                  : null,
+                genres: g.genres?.map((item: { name: string }) => item.name) || [],
+                platforms: g.platforms?.map((item: { name: string }) => item.name) || [],
+                rating: g.total_rating ? Math.round(g.total_rating) : undefined,
+                similarGameIds: g.similar_games?.map(String) || [],
+              }));
+            }
+          }
+        } catch (err) {
+          console.error('[IGDB] Falha ao consultar API oficial da IGDB:', err);
+          return [];
         }
       }
-    } catch (err) {
-      console.error('[IGDB] Falha ao consultar API oficial da IGDB:', err);
+
+      if (isProduction && (!token || !clientId)) {
+        console.error('[IGDB] Credenciais TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET ausentes em produção.');
+      }
+
       return [];
-    }
-  }
-
-  if (isProduction && (!token || !clientId)) {
-    console.error('[IGDB] Credenciais TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET ausentes em produção.');
-  }
-
-  return [];
+    },
+    (val) => Array.isArray(val) && val.length > 0
+  );
 }
 
 /**
@@ -315,145 +344,170 @@ export async function fetchGameDetails(gameId: string): Promise<GameDetails | nu
     return null;
   }
 
-  const token = await getTwitchAccessToken();
-  const clientId = process.env.TWITCH_CLIENT_ID || process.env.IGDB_CLIENT_ID;
+  const cacheKey = `igdb:details:${cleanId}`;
 
-  if (token && clientId) {
-    try {
-      const igdbQuery = `
-        where id = ${cleanId};
-        fields id, name, slug, summary, cover.url, screenshots.url, first_release_date, genres.name, platforms.name, total_rating, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, similar_games;
-      `;
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_IGDB_DETAILS_MS,
+    async () => {
+      const token = await getTwitchAccessToken();
+      const clientId = process.env.TWITCH_CLIENT_ID || process.env.IGDB_CLIENT_ID;
 
-      const res = await fetch('https://api.igdb.com/v4/games', {
-        method: 'POST',
-        headers: {
-          'Client-ID': clientId,
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'text/plain',
-        },
-        body: igdbQuery,
-      });
+      if (token && clientId) {
+        try {
+          const igdbQuery = `
+            where id = ${cleanId};
+            fields id, name, slug, summary, cover.url, screenshots.url, first_release_date, genres.name, platforms.name, total_rating, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, similar_games;
+          `;
 
-      if (res.ok) {
-        const rawGames = (await res.json()) as Array<{
-          id: number;
-          name: string;
-          slug?: string;
-          summary?: string;
-          cover?: { url?: string };
-          screenshots?: Array<{ url?: string }>;
-          first_release_date?: number;
-          genres?: Array<{ name: string }>;
-          platforms?: Array<{ name: string }>;
-          total_rating?: number;
-          similar_games?: number[];
-        }>;
+          const res = await fetch('https://api.igdb.com/v4/games', {
+            method: 'POST',
+            headers: {
+              'Client-ID': clientId,
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'text/plain',
+            },
+            body: igdbQuery,
+            signal: AbortSignal.timeout(IGDB_TIMEOUT_MS),
+          });
 
-        if (rawGames.length > 0) {
-          const g = rawGames[0];
-          return {
-            id: String(g.id),
-            title: g.name,
-            slug: g.slug,
-            summary: g.summary,
-            coverUrl: g.cover?.url
-              ? `https:${g.cover.url.replace('t_thumb', 't_cover_big')}`
-              : null,
-            backdropUrl: g.screenshots?.[0]?.url
-              ? `https:${g.screenshots[0].url.replace('t_thumb', 't_screenshot_big')}`
-              : null,
-            releaseYear: g.first_release_date
-              ? new Date(g.first_release_date * 1000).getFullYear()
-              : null,
-            genres: g.genres?.map((item) => item.name) || [],
-            platforms: g.platforms?.map((item) => item.name) || [],
-            rating: g.total_rating ? Math.round(g.total_rating) : undefined,
-            similarGameIds: g.similar_games?.map(String) || [],
-          };
+          if (res.ok) {
+            const rawGames = (await res.json()) as Array<{
+              id: number;
+              name: string;
+              slug?: string;
+              summary?: string;
+              cover?: { url?: string };
+              screenshots?: Array<{ url?: string }>;
+              first_release_date?: number;
+              genres?: Array<{ name: string }>;
+              platforms?: Array<{ name: string }>;
+              total_rating?: number;
+              similar_games?: number[];
+            }>;
+
+            if (rawGames.length > 0) {
+              const g = rawGames[0];
+              return {
+                id: String(g.id),
+                title: g.name,
+                slug: g.slug,
+                summary: g.summary,
+                coverUrl: g.cover?.url
+                  ? `https:${g.cover.url.replace('t_thumb', 't_cover_big')}`
+                  : null,
+                backdropUrl: g.screenshots?.[0]?.url
+                  ? `https:${g.screenshots[0].url.replace('t_thumb', 't_screenshot_big')}`
+                  : null,
+                releaseYear: g.first_release_date
+                  ? new Date(g.first_release_date * 1000).getFullYear()
+                  : null,
+                genres: g.genres?.map((item) => item.name) || [],
+                platforms: g.platforms?.map((item) => item.name) || [],
+                rating: g.total_rating ? Math.round(g.total_rating) : undefined,
+                similarGameIds: g.similar_games?.map(String) || [],
+              };
+            }
+          }
+        } catch (err) {
+          console.error('[IGDB] Erro ao buscar detalhes na API oficial da IGDB:', err);
+          return null;
         }
       }
-    } catch (err) {
-      console.error('[IGDB] Erro ao buscar detalhes na API oficial da IGDB:', err);
-      return null;
-    }
-  }
 
-  return null;
+      return null;
+    },
+    (val) => val !== null
+  );
 }
 
 /**
  * Retorna jogos similares a partir do ID de um jogo consultando a API oficial da IGDB.
  */
 export async function fetchSimilarGames(gameId: string, limit = 6): Promise<GameDetails[]> {
-  const game = await fetchGameDetails(gameId);
-  if (!game) {
+  const cleanId = gameId.trim();
+  if (!/^\d+$/.test(cleanId)) {
     return [];
   }
 
-  const token = await getTwitchAccessToken();
-  const clientId = process.env.TWITCH_CLIENT_ID || process.env.IGDB_CLIENT_ID;
+  const cacheKey = `igdb:similar:${cleanId}:${limit}`;
 
-  if (token && clientId && game.similarGameIds && game.similarGameIds.length > 0) {
-    try {
-      const ids = game.similarGameIds.slice(0, limit + 4).join(',');
-      const igdbQuery = `
-        where id = (${ids}) & cover != null;
-        fields id, name, slug, summary, cover.url, screenshots.url, first_release_date, genres.name, platforms.name, total_rating;
-        limit ${limit};
-      `;
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_IGDB_DETAILS_MS,
+    async () => {
+      const game = await fetchGameDetails(cleanId);
+      if (!game) {
+        return [];
+      }
 
-      const res = await fetch('https://api.igdb.com/v4/games', {
-        method: 'POST',
-        headers: {
-          'Client-ID': clientId,
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'text/plain',
-        },
-        body: igdbQuery,
-      });
+      const token = await getTwitchAccessToken();
+      const clientId = process.env.TWITCH_CLIENT_ID || process.env.IGDB_CLIENT_ID;
 
-      if (res.ok) {
-        const rawGames = (await res.json()) as Array<{
-          id: number;
-          name: string;
-          slug?: string;
-          summary?: string;
-          cover?: { url?: string };
-          screenshots?: Array<{ url?: string }>;
-          first_release_date?: number;
-          genres?: Array<{ name: string }>;
-          platforms?: Array<{ name: string }>;
-          total_rating?: number;
-        }>;
+      if (token && clientId && game.similarGameIds && game.similarGameIds.length > 0) {
+        try {
+          const ids = game.similarGameIds.slice(0, limit + 4).join(',');
+          const igdbQuery = `
+            where id = (${ids}) & cover != null;
+            fields id, name, slug, summary, cover.url, screenshots.url, first_release_date, genres.name, platforms.name, total_rating;
+            limit ${limit};
+          `;
 
-        if (rawGames.length > 0) {
-          return rawGames.map((g) => ({
-            id: String(g.id),
-            title: g.name,
-            slug: g.slug,
-            summary: g.summary,
-            coverUrl: g.cover?.url
-              ? `https:${g.cover.url.replace('t_thumb', 't_cover_big')}`
-              : null,
-            backdropUrl: g.screenshots?.[0]?.url
-              ? `https:${g.screenshots[0].url.replace('t_thumb', 't_screenshot_big')}`
-              : null,
-            releaseYear: g.first_release_date
-              ? new Date(g.first_release_date * 1000).getFullYear()
-              : null,
-            genres: g.genres?.map((item) => item.name) || [],
-            platforms: g.platforms?.map((item) => item.name) || [],
-            rating: g.total_rating ? Math.round(g.total_rating) : undefined,
-            similarGameIds: [],
-          }));
+          const res = await fetch('https://api.igdb.com/v4/games', {
+            method: 'POST',
+            headers: {
+              'Client-ID': clientId,
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'text/plain',
+            },
+            body: igdbQuery,
+            signal: AbortSignal.timeout(IGDB_TIMEOUT_MS),
+          });
+
+          if (res.ok) {
+            const rawGames = (await res.json()) as Array<{
+              id: number;
+              name: string;
+              slug?: string;
+              summary?: string;
+              cover?: { url?: string };
+              screenshots?: Array<{ url?: string }>;
+              first_release_date?: number;
+              genres?: Array<{ name: string }>;
+              platforms?: Array<{ name: string }>;
+              total_rating?: number;
+            }>;
+
+            if (rawGames.length > 0) {
+              return rawGames.map((g) => ({
+                id: String(g.id),
+                title: g.name,
+                slug: g.slug,
+                summary: g.summary,
+                coverUrl: g.cover?.url
+                  ? `https:${g.cover.url.replace('t_thumb', 't_cover_big')}`
+                  : null,
+                backdropUrl: g.screenshots?.[0]?.url
+                  ? `https:${g.screenshots[0].url.replace('t_thumb', 't_screenshot_big')}`
+                  : null,
+                releaseYear: g.first_release_date
+                  ? new Date(g.first_release_date * 1000).getFullYear()
+                  : null,
+                genres: g.genres?.map((item) => item.name) || [],
+                platforms: g.platforms?.map((item) => item.name) || [],
+                rating: g.total_rating ? Math.round(g.total_rating) : undefined,
+                similarGameIds: [],
+              }));
+            }
+          }
+        } catch (err) {
+          console.error('[IGDB] Erro ao buscar jogos similares na API oficial da IGDB:', err);
+          return [];
         }
       }
-    } catch (err) {
-      console.error('[IGDB] Erro ao buscar jogos similares na API oficial da IGDB:', err);
-      return [];
-    }
-  }
 
-  return [];
+      return [];
+    },
+    (val) => Array.isArray(val) && val.length > 0
+  );
 }

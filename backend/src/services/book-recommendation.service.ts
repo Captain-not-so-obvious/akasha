@@ -1,5 +1,12 @@
 import { prisma } from '../lib/prisma.js';
+import { apiCache } from '../lib/cache.js';
 import { DomainType } from '@prisma/client';
+
+const CACHE_TTL_BOOK_RECS_MS = 1000 * 60 * 15; // 15 minutos
+
+export function _clearBookRecommendationCacheForTesting(): void {
+  apiCache.deleteByPrefix('rec:book:');
+}
 import {
   searchBooksByAuthor,
   searchBooksBySubject,
@@ -99,6 +106,20 @@ export async function getUserBookRecommendations(
   options: { limit?: number } = {}
 ): Promise<BookRecommendationItem[]> {
   const limit = options.limit ?? 10;
+  const cacheKey = `rec:book:${userId}:${limit}`;
+
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_BOOK_RECS_MS,
+    () => computeUserBookRecommendations(userId, limit),
+    (val) => Array.isArray(val) && val.length > 0
+  );
+}
+
+async function computeUserBookRecommendations(
+  userId: string,
+  limit: number
+): Promise<BookRecommendationItem[]> {
 
   // 1. Busca os livros do usuário no banco
   const userBooks = await prisma.wishlist.findMany({

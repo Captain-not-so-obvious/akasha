@@ -79,4 +79,12 @@ describe('Hook useGameSearch', () => {
 
     expect(result.current.results).toEqual([]);
   });
+
+  it('não dispara chamadas à API quando enabled=false', () => {
+    const { result } = renderHook(() => useGameSearch('Zelda', false));
+
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(result.current.popularGames).toEqual([]);
+    expect(result.current.results).toEqual([]);
+  });
 });

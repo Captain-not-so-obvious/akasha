@@ -11,6 +11,7 @@ import {
   notifyFriendRequest,
   notifyFriendAccepted,
   checkNewEpisodesForWatching,
+  _clearNotificationCooldownForTesting,
 } from '../../src/services/notification.service.js';
 import { prisma } from '../../src/lib/prisma.js';
 import * as tmdbService from '../../src/services/tmdb.service.js';
@@ -51,6 +52,7 @@ describe('Notification Service - Unit Tests', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    _clearNotificationCooldownForTesting();
   });
 
   describe('createNotification', () => {
@@ -424,6 +426,29 @@ describe('Notification Service - Unit Tests', () => {
 
       expect(result.newEpisodesFound).toBe(0);
       expect(prisma.notification.create).not.toHaveBeenCalled();
+    });
+
+    it('deve respeitar o cooldown em memória e não consultar o TMDB repetidamente em reloads consecutivos', async () => {
+      vi.mocked(prisma.wishlist.findMany).mockResolvedValue([
+        {
+          id: 1,
+          userId: mockUserId,
+          tmdbId: 85271,
+          mediaType: 'tv',
+          status: 'watching',
+          userRating: null,
+          notes: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ]);
+      vi.mocked(tmdbService.fetchTvLatestEpisode).mockResolvedValue(null);
+
+      await checkNewEpisodesForWatching(mockUserId);
+      const secondCall = await checkNewEpisodesForWatching(mockUserId);
+
+      expect(secondCall).toEqual({ newEpisodesFound: 0 });
+      expect(tmdbService.fetchTvLatestEpisode).toHaveBeenCalledTimes(1);
     });
   });
 });

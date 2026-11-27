@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { calculateItemWeight, getUserRecommendations } from '../../src/services/recommendation.service.js';
+import {
+  calculateItemWeight,
+  getUserRecommendations,
+  _clearRecommendationCacheForTesting,
+} from '../../src/services/recommendation.service.js';
 import { prisma } from '../../src/lib/prisma.js';
 import * as tmdbService from '../../src/services/tmdb.service.js';
 
@@ -20,6 +24,7 @@ vi.mock('../../src/services/tmdb.service.js', () => ({
 describe('Recommendation Service - Unit Tests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    _clearRecommendationCacheForTesting();
     vi.mocked(tmdbService.fetchTrendingMedia).mockResolvedValue([]);
     vi.mocked(tmdbService.fetchMediaRecommendations).mockResolvedValue([]);
   });

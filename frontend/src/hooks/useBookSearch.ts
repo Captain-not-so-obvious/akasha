@@ -20,7 +20,7 @@ export interface UseBookSearchReturn {
  * - TV/D-Pad: O debounce previne requisições excessivas enquanto o usuário navega com o controle no teclado virtual.
  * - Mobile/Desktop: Carrega previamente obras clássicas e aclamadas para que a estante nunca fique vazia.
  */
-export function useBookSearch(query: string): UseBookSearchReturn {
+export function useBookSearch(query: string, enabled = true): UseBookSearchReturn {
   const [results, setResults] = useState<BookDetails[]>([]);
   const [popularBooks, setPopularBooks] = useState<BookDetails[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -31,8 +31,10 @@ export function useBookSearch(query: string): UseBookSearchReturn {
     setFetchTrigger((n) => n + 1);
   }, []);
 
-  // Busca lista de livros populares/clássicos para exibir quando não há busca ativa
+  // Busca lista de livros populares/clássicos apenas quando a aba de livros estiver habilitada e ainda não carregada
   useEffect(() => {
+    if (!enabled || popularBooks.length > 0) return;
+
     let cancelled = false;
 
     apiFetch('/books/popular?limit=12')
@@ -50,11 +52,11 @@ export function useBookSearch(query: string): UseBookSearchReturn {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled, popularBooks.length]);
 
   useEffect(() => {
-    // Se a query for menor que 2 caracteres, limpa resultados da busca
-    if (query.trim().length < 2) {
+    // Se desabilitado ou query menor que 2 caracteres, limpa resultados da busca
+    if (!enabled || query.trim().length < 2) {
       setResults([]);
       setError(null);
       setIsLoading(false);
@@ -97,7 +99,7 @@ export function useBookSearch(query: string): UseBookSearchReturn {
       cancelled = true;
       clearTimeout(timerId);
     };
-  }, [query, fetchTrigger]);
+  }, [query, enabled, fetchTrigger]);
 
   return { results, popularBooks, isLoading, error, refetch };
 }

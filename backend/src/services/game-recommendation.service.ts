@@ -1,5 +1,12 @@
 import { prisma } from '../lib/prisma.js';
+import { apiCache } from '../lib/cache.js';
 import { fetchSimilarGames, fetchPopularGames, fetchGameDetails, GameDetails } from './igdb.service.js';
+
+const CACHE_TTL_GAME_RECS_MS = 1000 * 60 * 15; // 15 minutos
+
+export function _clearGameRecommendationCacheForTesting(): void {
+  apiCache.deleteByPrefix('rec:game:');
+}
 
 export interface GameRecommendationItem {
   id: string; // externalId do IGDB
@@ -68,6 +75,20 @@ export async function getUserGameRecommendations(
   options: { limit?: number } = {}
 ): Promise<GameRecommendationItem[]> {
   const limit = options.limit ?? 10;
+  const cacheKey = `rec:game:${userId}:${limit}`;
+
+  return apiCache.getOrLoad(
+    cacheKey,
+    CACHE_TTL_GAME_RECS_MS,
+    () => computeUserGameRecommendations(userId, limit),
+    (val) => Array.isArray(val) && val.length > 0
+  );
+}
+
+async function computeUserGameRecommendations(
+  userId: string,
+  limit: number
+): Promise<GameRecommendationItem[]> {
 
   // 1. Busca os jogos do usuário no banco
   const userGames = await prisma.wishlist.findMany({

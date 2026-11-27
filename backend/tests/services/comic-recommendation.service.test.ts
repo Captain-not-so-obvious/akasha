@@ -7,6 +7,7 @@ import {
   buildUserComicProfile,
   calculateComicAffinity,
   normalizeGenre,
+  _clearComicRecommendationCacheForTesting,
 } from '../../src/services/comic-recommendation.service.js';
 import { prisma } from '../../src/lib/prisma.js';
 import * as comicsService from '../../src/services/comics.service.js';
@@ -35,6 +36,7 @@ describe('Comic Recommendation Service - Unit Tests', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    _clearComicRecommendationCacheForTesting();
   });
 
   describe('extractSeriesCore (Dynamic NLP)', () => {
