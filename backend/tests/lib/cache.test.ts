@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { TtlCache, apiCache, invalidateUserCaches } from '../../src/lib/cache.js';
+import {
+  TtlCache,
+  apiCache,
+  invalidateUserCaches,
+  type PersistentCacheRecord,
+  type PersistentCacheStore,
+} from '../../src/lib/cache.js';
 
 describe('lib/cache: TtlCache & Single-Flight Deduplication', () => {
   beforeEach(() => {
@@ -94,5 +100,107 @@ describe('lib/cache: TtlCache & Single-Flight Deduplication', () => {
     expect(apiCache.get('rec:transmedia:user-1:10')).toBeNull();
     expect(apiCache.get('episodes:check:user-1')).toBeNull();
     expect(apiCache.get('rec:movie:user-2:all:12')).toEqual(['other-user']);
+    // Recomendações marcadas como stale preservam fallback caso a API externa retorne 429
+    expect(apiCache.getStale('rec:movie:user-1:all:12')).toEqual(['m1']);
+  });
+
+  it('deve consultar store persistente L2 e aquecer L1 quando L1 estiver frio', async () => {
+    const l2Map = new Map<string, PersistentCacheRecord<unknown>>();
+    const now = Date.now();
+    l2Map.set('tmdb:trending:all', {
+      value: ['Item L2'],
+      expiresAt: now + 60_000,
+      staleAt: now + 300_000,
+    });
+
+    const store: PersistentCacheStore = {
+      get: vi.fn(async <T>(key: string) => (l2Map.get(key) as PersistentCacheRecord<T> | undefined) ?? null),
+      set: vi.fn(async (key, value, expiresAt, staleAt) => {
+        l2Map.set(key, { value, expiresAt, staleAt });
+      }),
+      delete: vi.fn(async (key) => {
+        l2Map.delete(key);
+      }),
+      markStaleByPrefix: vi.fn(async () => {}),
+      deleteByPrefix: vi.fn(async () => {}),
+    };
+
+    const cache = new TtlCache(10, store);
+    const loader = vi.fn(async () => ['Item Rede']);
+
+    const first = await cache.getOrLoad('tmdb:trending:all', 60_000, loader);
+    expect(first).toEqual(['Item L2']);
+    expect(loader).not.toHaveBeenCalled();
+
+    // Segunda chamada deve vir direto da L1 sem consultar L2 novamente
+    const second = await cache.getOrLoad('tmdb:trending:all', 60_000, loader);
+    expect(second).toEqual(['Item L2']);
+    expect(store.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve servir dado stale imediatamente e atualizar em segundo plano com staleWhileRevalidate', async () => {
+    const cache = new TtlCache(10);
+    const loader = vi
+      .fn<() => Promise<string[]>>()
+      .mockResolvedValueOnce(['Inicial'])
+      .mockResolvedValueOnce(['Atualizado']);
+
+    const first = await cache.getOrLoad('swr:key', 5_000, loader, (v) => v.length > 0, {
+      staleTtlMs: 60_000,
+      staleWhileRevalidate: true,
+      persist: false,
+    });
+    expect(first).toEqual(['Inicial']);
+
+    // Expira TTL fresco, mas permanece dentro da janela stale
+    vi.advanceTimersByTime(6_000);
+
+    const staleHit = await cache.getOrLoad('swr:key', 5_000, loader, (v) => v.length > 0, {
+      staleTtlMs: 60_000,
+      staleWhileRevalidate: true,
+      persist: false,
+    });
+    expect(staleHit).toEqual(['Inicial']);
+    expect(loader).toHaveBeenCalledTimes(2);
+
+    // Aguarda microtask de refresh em background finalizar
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const refreshed = await cache.getOrLoad('swr:key', 5_000, loader, (v) => v.length > 0, {
+      staleTtlMs: 60_000,
+      staleWhileRevalidate: true,
+      persist: false,
+    });
+    expect(refreshed).toEqual(['Atualizado']);
+  });
+
+  it('deve retornar fallback stale quando o loader falhar ou retornar valor rejeitado por shouldCache (ex: 429)', async () => {
+    const cache = new TtlCache(10);
+    const loader = vi
+      .fn<() => Promise<string[]>>()
+      .mockResolvedValueOnce(['Recomendacao Valida'])
+      .mockResolvedValueOnce([]) // simula 429 que devolve []
+      .mockRejectedValueOnce(new Error('HTTP 429'));
+
+    await cache.getOrLoad('rec:fallback', 5_000, loader, (v) => v.length > 0, {
+      staleTtlMs: 300_000,
+      persist: false,
+    });
+
+    vi.advanceTimersByTime(6_000);
+    const afterEmpty = await cache.getOrLoad('rec:fallback', 5_000, loader, (v) => v.length > 0, {
+      staleTtlMs: 300_000,
+      persist: false,
+    });
+    expect(afterEmpty).toEqual(['Recomendacao Valida']);
+
+    // Avança além do rewarm de 60s para forçar nova tentativa e testar fallback em exceção
+    vi.advanceTimersByTime(61_000);
+    const afterError = await cache.getOrLoad('rec:fallback', 5_000, loader, (v) => v.length > 0, {
+      staleTtlMs: 300_000,
+      persist: false,
+    });
+    expect(afterError).toEqual(['Recomendacao Valida']);
   });
 });

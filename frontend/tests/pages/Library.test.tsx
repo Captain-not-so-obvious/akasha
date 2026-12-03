@@ -104,11 +104,16 @@ describe('Library Page', () => {
     const addButton = screen.getByRole('button', { name: /Adicionar à Biblioteca/i });
     fireEvent.click(addButton);
 
-    expect(mockAddToList).toHaveBeenCalledWith({
-      tmdbId: 157336,
-      mediaType: 'movie',
-      status: 'plan_to_watch',
-    });
+    expect(mockAddToList).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tmdbId: 157336,
+        mediaType: 'movie',
+        status: 'plan_to_watch',
+        title: 'Interstellar',
+        coverUrl: '/interstellar.jpg',
+        releaseYear: 2014,
+      })
+    );
   });
 
   it('deve carregar e abrir detalhes de mídia automaticamente quando tmdbId e type forem passados na URL', async () => {

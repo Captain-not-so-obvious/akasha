@@ -779,4 +779,15 @@ npm run dev  # App rodando em http://localhost:5173
 * **Cooldown de Verificação de Episódios (`notification.service.ts`):** Intervalo mínimo de `4 horas` por usuário em `checkNewEpisodesForWatching`, evitando rajadas ao TMDB a cada navegação.
 * **Proxy Confiável & Auth Stateless (`server.ts`, `auth.routes.ts`):** `trustProxy: true` habilitado no Fastify para leitura real de `X-Forwarded-For` no `@fastify/rate-limit`, e validação JWT local em `GET /auth/me` antes do fallback remoto no Supabase Auth.
 * **Otimizações no Frontend (`App.tsx`, `api.ts`, `Search.tsx`):** Shell de rotas protegidas persistente sem remontagem da `Navbar`, trava *single-flight* no `refreshSession()` para respostas `401` paralelas e carregamento sob demanda (*lazy*) de catálogos populares por aba na página de Busca.
-
+
+---
+
+## 13. Cache Persistente L1/L2, SWR, Auth JWKS & Controle de Concorrência (SPEC-025)
+
+> 📄 **Especificação Técnica:** [`specs/SPEC-025-persistent-cache-swr-auth-jwks-and-rate-limit-resilience.md`](specs/SPEC-025-persistent-cache-swr-auth-jwks-and-rate-limit-resilience.md)
+
+* **Cache em 2 Camadas L1 RAM + L2 PostgreSQL (`backend/prisma/schema.prisma`, `backend/src/lib/cache.ts`):** Tabela `api_cache` no Supabase PostgreSQL com suporte a janela *stale*, *Stale-While-Revalidate* (SWR) nos motores de recomendação e fallback automático para dados em cache em caso de HTTP `429` ou hibernação no Render Free Tier, além de expurgo periódico de entradas vencidas em `retention.service.ts`.
+* **Auth JWKS & Proteção contra Tempestade de Refresh (`backend/src/lib/supabaseAuth.ts`, `auth.middleware.ts`, `auth.routes.ts`, `server.ts`):** Validação JWT local estendida para chaves assimétricas via JWKS (`ES256`/`RS256`) além de `HS256`, cache de tokens validados remotamente e prontidão de perfil, proteção contra loops de `refresh_token` em respostas `429`/`5xx` (retornando HTTP `503`) e registro do `@fastify/cors` antes do `@fastify/rate-limit`.
+* **Controle de Concorrência & Circuit Breaker (`backend/src/lib/externalFetch.ts`):** Fila FIFO com limite de concorrência e espaçamento mínimo por provedor (`tmdb`, `igdb`, `books`, `comics`), retry respeitando `Retry-After`, circuit breaker de 15s e suporte opcional a `TMDB_API_BASE_URL` para proxy externo gratuito.
+* **Auto-Cura N+1 & Cache de Sessão no Frontend (`clientCache.ts`, `Library.tsx`, `useWishlist.ts`, `useSearch.ts`, `useAuth.tsx`):** Envio de metadados completos em adições pela Biblioteca, auto-cura de itens legados via `PATCH /wishlist/:id`, cache em `sessionStorage` para buscas/recomendações, `AbortController` na busca e estabilização da referência de usuário autenticado.
+

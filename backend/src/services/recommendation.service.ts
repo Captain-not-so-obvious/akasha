@@ -3,7 +3,8 @@ import { apiCache } from '../lib/cache.js';
 import { fetchMediaRecommendations, fetchTrendingMedia, MediaDetails } from './tmdb.service.js';
 import { RecommendedItem } from '../schemas/recommendation.schema.js';
 
-const CACHE_TTL_USER_RECS_MS = 1000 * 60 * 15; // 15 minutos
+const CACHE_TTL_USER_RECS_MS = 1000 * 60 * 30; // 30 minutos
+const STALE_TTL_USER_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
 
 export function _clearRecommendationCacheForTesting(): void {
   apiCache.deleteByPrefix('rec:movie:');
@@ -76,7 +77,8 @@ export async function getUserRecommendations(
     cacheKey,
     CACHE_TTL_USER_RECS_MS,
     () => computeUserRecommendations(userId, limit, targetType),
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: STALE_TTL_USER_RECS_MS, staleWhileRevalidate: true }
   );
 }
 
@@ -110,7 +112,7 @@ async function computeUserRecommendations(
       tmdbId: item.tmdbId,
       mediaType: item.mediaType as 'movie' | 'tv',
       userRating: item.userRating,
-      status: item.status as any,
+      status: item.status as UserWishlistItem['status'],
     });
     return weight > 0;
   });
@@ -135,13 +137,13 @@ async function computeUserRecommendations(
       tmdbId: a.tmdbId!,
       mediaType: a.mediaType as 'movie' | 'tv',
       userRating: a.userRating,
-      status: a.status as any,
+      status: a.status as UserWishlistItem['status'],
     });
     const wB = calculateItemWeight({
       tmdbId: b.tmdbId!,
       mediaType: b.mediaType as 'movie' | 'tv',
       userRating: b.userRating,
-      status: b.status as any,
+      status: b.status as UserWishlistItem['status'],
     });
 
     if (wB !== wA) {
@@ -155,17 +157,17 @@ async function computeUserRecommendations(
     return timeB - timeA;
   });
 
-  // Pega sementes do usuário: se targetType === 'all', equilibra entre filmes e séries
+  // Pega sementes do usuário: se targetType === 'all', equilibra entre filmes e séries (máx. 4 sementes para evitar rajada)
   let seedItems: typeof positiveItems = [];
   if (targetType === 'all') {
-    const movieSeeds = sortedUserItems.filter((i) => i.mediaType === 'movie').slice(0, 3);
-    const tvSeeds = sortedUserItems.filter((i) => i.mediaType === 'tv').slice(0, 3);
+    const movieSeeds = sortedUserItems.filter((i) => i.mediaType === 'movie').slice(0, 2);
+    const tvSeeds = sortedUserItems.filter((i) => i.mediaType === 'tv').slice(0, 2);
     seedItems = [...movieSeeds, ...tvSeeds];
     if (seedItems.length === 0) {
-      seedItems = sortedUserItems.slice(0, 5);
+      seedItems = sortedUserItems.slice(0, 4);
     }
   } else {
-    seedItems = sortedUserItems.slice(0, 5);
+    seedItems = sortedUserItems.slice(0, 4);
   }
 
   const candidateMap = new Map<
@@ -188,7 +190,7 @@ async function computeUserRecommendations(
       tmdbId: seed.tmdbId!,
       mediaType: seedMediaType,
       userRating: seed.userRating,
-      status: seed.status as any,
+      status: seed.status as UserWishlistItem['status'],
     });
 
     for (const rec of rawRecs) {

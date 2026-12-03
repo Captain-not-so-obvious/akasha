@@ -1,30 +1,18 @@
 import { prisma } from '../lib/prisma.js';
 import { generateFriendCode, generateInitialUsername } from '../lib/friendCode.js';
 import { FastifyRequest, FastifyReply } from 'fastify';
-import jwt from 'jsonwebtoken';
 import { getBaseUrl } from '../lib/baseUrl.js';
+import {
+  verifySupabaseAccessToken,
+  isProfileReadyCached,
+  markProfileReadyCached,
+} from '../lib/supabaseAuth.js';
 
 // Estende o tipo do Fastify para incluir userId — sem uso de 'any'
 declare module 'fastify' {
   interface FastifyRequest {
     userId: string;
   }
-}
-
-interface SupabaseJwtPayload {
-  sub: string;
-  email?: string;
-  role?: string;
-  iat?: number;
-  exp?: number;
-  user_metadata?: {
-    avatar_url?: string;
-    picture?: string;
-    full_name?: string;
-    name?: string;
-  };
-  avatar_url?: string;
-  picture?: string;
 }
 
 export async function authMiddleware(
@@ -64,7 +52,7 @@ export async function authMiddleware(
     await reply.status(401).send({ error: 'Token de autenticação ausente.' });
     return;
   }
-  
+
   const supabaseUrl = process.env.SUPABASE_URL;
   const anonKey = process.env.SUPABASE_ANON_KEY;
   const jwtSecret = process.env.SUPABASE_JWT_SECRET;
@@ -79,50 +67,24 @@ export async function authMiddleware(
     let userId: string | null = null;
     let email: string | undefined = undefined;
     let avatarUrl: string | undefined = undefined;
+    let sawTransientFailure = false;
 
-    // Tenta validar os tokens candidatos na ordem de prioridade
+    // Tenta validar os tokens candidatos na ordem de prioridade (local HS256/JWKS -> remoto em cache)
     for (const token of candidateTokens) {
-      try {
-        // 1. Tentar validar o token localmente (Stateless)
-        const decoded = jwt.verify(token, jwtSecret) as SupabaseJwtPayload;
-        userId = decoded.sub;
-        email = decoded.email;
-        avatarUrl =
-          decoded.user_metadata?.avatar_url ||
-          decoded.user_metadata?.picture ||
-          decoded.avatar_url ||
-          decoded.picture;
-        break; // Sucesso na validação local
-      } catch (jwtErr) {
-        // 2. Fallback: se a validação local falhar (ex: chave rotacionada), valida diretamente no Supabase
-        try {
-          const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${token}`,
-              apikey: anonKey,
-            },
-          });
-
-          if (res.ok) {
-            const user = (await res.json()) as {
-              id: string;
-              email?: string;
-              user_metadata?: { avatar_url?: string; picture?: string };
-            };
-            userId = user.id;
-            email = user.email;
-            avatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture;
-            break; // Sucesso na validação remota
-          }
-        } catch {
-          // Continua para o próximo token candidato se houver
-        }
+      const verification = await verifySupabaseAccessToken(token);
+      if (verification.user) {
+        userId = verification.user.id;
+        email = verification.user.email;
+        avatarUrl = verification.user.avatarUrl;
+        break;
+      }
+      if (verification.transientFailure) {
+        sawTransientFailure = true;
       }
     }
 
-    // 3. Fallback de resiliência: se o access_token expirou, tenta renovar usando o cookie refresh_token
-    if (!userId && request.cookies?.refresh_token) {
+    // Fallback de resiliência: só tenta refresh_token se o access_token realmente falhou sem erro transitório (429/5xx)
+    if (!userId && !sawTransientFailure && request.cookies?.refresh_token) {
       try {
         const refreshRes = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
           method: 'POST',
@@ -159,13 +121,24 @@ export async function authMiddleware(
           };
           reply.setCookie('access_token', refreshed.access_token, cookieOptions);
           reply.setCookie('refresh_token', refreshed.refresh_token, cookieOptions);
+        } else if (refreshRes.status === 429 || refreshRes.status >= 500) {
+          sawTransientFailure = true;
+          request.log.warn({ status: refreshRes.status }, 'Supabase refresh_token respondeu com sobrecarga/rate limit.');
         }
       } catch (refreshErr) {
+        sawTransientFailure = true;
         request.log.warn({ err: refreshErr }, 'Falha na renovação de sessão via refresh_token');
       }
     }
 
     if (!userId) {
+      if (sawTransientFailure) {
+        await reply.status(503).send({
+          error: 'Serviço de autenticação temporariamente sobrecarregado. Tente novamente em instantes.',
+        });
+        return;
+      }
+
       reply.header('WWW-Authenticate', 'Bearer realm="akasha", error="invalid_token"');
       await reply.status(401).send({ error: 'Token inválido ou expirado.' });
       return;
@@ -173,41 +146,45 @@ export async function authMiddleware(
 
     request.userId = userId;
 
-    // Garante que o profile existe no banco com email, friendCode e avatarUrl inicializados
-    const existing = await prisma.profile.findUnique({
-      where: { id: request.userId },
-      select: { id: true, email: true, friendCode: true, avatarUrl: true },
-    });
-
-    if (!existing) {
-      const friendCode = generateFriendCode();
-      const initialUsername = generateInitialUsername(email, friendCode);
-
-      await prisma.profile.create({
-        data: {
-          id: request.userId,
-          email: email || null,
-          username: initialUsername,
-          friendCode,
-          avatarUrl: avatarUrl || null,
-        },
-      });
-    } else if (
-      !existing.friendCode ||
-      (email && !existing.email) ||
-      (!existing.avatarUrl && avatarUrl)
-    ) {
-      await prisma.profile.update({
+    // Evita consultar o banco em toda requisição se o perfil já foi validado recentemente
+    if (!isProfileReadyCached(request.userId)) {
+      const existing = await prisma.profile.findUnique({
         where: { id: request.userId },
-        data: {
-          ...(email && !existing.email ? { email } : {}),
-          ...(!existing.friendCode ? { friendCode: generateFriendCode() } : {}),
-          ...(!existing.avatarUrl && avatarUrl ? { avatarUrl } : {}),
-        },
+        select: { id: true, email: true, friendCode: true, avatarUrl: true },
       });
+
+      if (!existing) {
+        const friendCode = generateFriendCode();
+        const initialUsername = generateInitialUsername(email, friendCode);
+
+        await prisma.profile.create({
+          data: {
+            id: request.userId,
+            email: email || null,
+            username: initialUsername,
+            friendCode,
+            avatarUrl: avatarUrl || null,
+          },
+        });
+      } else if (
+        !existing.friendCode ||
+        (email && !existing.email) ||
+        (!existing.avatarUrl && avatarUrl)
+      ) {
+        await prisma.profile.update({
+          where: { id: request.userId },
+          data: {
+            ...(email && !existing.email ? { email } : {}),
+            ...(!existing.friendCode ? { friendCode: generateFriendCode() } : {}),
+            ...(!existing.avatarUrl && avatarUrl ? { avatarUrl } : {}),
+          },
+        });
+      }
+
+      markProfileReadyCached(request.userId);
     }
-  } catch (err: any) {
-    request.log.error('Erro de validação do token: %o', err);
+  } catch (err: unknown) {
+    request.log.error({ err }, 'Erro de validação do token');
     reply.header('WWW-Authenticate', 'Bearer realm="akasha", error="invalid_token"');
     await reply.status(401).send({ error: 'Token inválido ou expirado.' });
   }

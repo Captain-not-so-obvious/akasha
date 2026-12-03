@@ -1,9 +1,11 @@
 import { apiCache } from '../lib/cache.js';
+import { externalFetch } from '../lib/externalFetch.js';
 
 const IGDB_TIMEOUT_MS = 8000;
-const CACHE_TTL_IGDB_SEARCH_MS = 1000 * 60 * 10; // 10 minutos
-const CACHE_TTL_IGDB_TRENDING_MS = 1000 * 60 * 15; // 15 minutos
-const CACHE_TTL_IGDB_DETAILS_MS = 1000 * 60 * 30; // 30 minutos
+const CACHE_TTL_IGDB_SEARCH_MS = 1000 * 60 * 30; // 30 minutos
+const CACHE_TTL_IGDB_TRENDING_MS = 1000 * 60 * 60; // 1 hora
+const CACHE_TTL_IGDB_DETAILS_MS = 1000 * 60 * 60 * 6; // 6 horas
+const STALE_TTL_IGDB_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
 
 export interface GameDetails {
   id: string;
@@ -73,7 +75,7 @@ async function getTwitchAccessToken(): Promise<string | null> {
 
   try {
     const url = `https://id.twitch.tv/oauth2/token?client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}&grant_type=client_credentials`;
-    const response = await fetch(url, { method: 'POST' });
+    const response = await externalFetch('igdb', url, { method: 'POST' });
     if (!response.ok) {
       return null;
     }
@@ -113,7 +115,7 @@ export async function fetchTwitchTrendingGames(limit = 10): Promise<GameDetails[
       try {
         // 1. Consulta os jogos mais assistidos e em alta na Twitch Helix API
         const twitchLimit = Math.min(Math.max(limit * 2, 20), 100);
-        const twitchRes = await fetch(`https://api.twitch.tv/helix/games/top?first=${twitchLimit}`, {
+        const twitchRes = await externalFetch('igdb', `https://api.twitch.tv/helix/games/top?first=${twitchLimit}`, {
           headers: {
             'Client-ID': clientId,
             Authorization: `Bearer ${token}`,
@@ -158,7 +160,7 @@ export async function fetchTwitchTrendingGames(limit = 10): Promise<GameDetails[
             limit ${igdbIds.length};
           `;
 
-          const igdbRes = await fetch('https://api.igdb.com/v4/games', {
+          const igdbRes = await externalFetch('igdb', 'https://api.igdb.com/v4/games', {
             method: 'POST',
             headers: {
               'Client-ID': clientId,
@@ -241,7 +243,8 @@ export async function fetchTwitchTrendingGames(limit = 10): Promise<GameDetails[
         return [];
       }
     },
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: STALE_TTL_IGDB_MS, staleWhileRevalidate: true }
   );
 }
 
@@ -283,7 +286,7 @@ export async function searchGames(query: string, limit = 10): Promise<GameDetail
             limit ${limit};
           `;
 
-          const res = await fetch('https://api.igdb.com/v4/games', {
+          const res = await externalFetch('igdb', 'https://api.igdb.com/v4/games', {
             method: 'POST',
             headers: {
               'Client-ID': clientId,
@@ -331,7 +334,8 @@ export async function searchGames(query: string, limit = 10): Promise<GameDetail
 
       return [];
     },
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: STALE_TTL_IGDB_MS, staleWhileRevalidate: true }
   );
 }
 
@@ -360,7 +364,7 @@ export async function fetchGameDetails(gameId: string): Promise<GameDetails | nu
             fields id, name, slug, summary, cover.url, screenshots.url, first_release_date, genres.name, platforms.name, total_rating, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, similar_games;
           `;
 
-          const res = await fetch('https://api.igdb.com/v4/games', {
+          const res = await externalFetch('igdb', 'https://api.igdb.com/v4/games', {
             method: 'POST',
             headers: {
               'Client-ID': clientId,
@@ -417,7 +421,8 @@ export async function fetchGameDetails(gameId: string): Promise<GameDetails | nu
 
       return null;
     },
-    (val) => val !== null
+    (val) => val !== null,
+    { staleTtlMs: STALE_TTL_IGDB_MS }
   );
 }
 
@@ -453,7 +458,7 @@ export async function fetchSimilarGames(gameId: string, limit = 6): Promise<Game
             limit ${limit};
           `;
 
-          const res = await fetch('https://api.igdb.com/v4/games', {
+          const res = await externalFetch('igdb', 'https://api.igdb.com/v4/games', {
             method: 'POST',
             headers: {
               'Client-ID': clientId,
@@ -508,6 +513,7 @@ export async function fetchSimilarGames(gameId: string, limit = 6): Promise<Game
 
       return [];
     },
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: STALE_TTL_IGDB_MS, staleWhileRevalidate: true }
   );
 }

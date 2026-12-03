@@ -2,7 +2,8 @@ import { prisma } from '../lib/prisma.js';
 import { apiCache } from '../lib/cache.js';
 import { fetchSimilarGames, fetchPopularGames, fetchGameDetails, GameDetails } from './igdb.service.js';
 
-const CACHE_TTL_GAME_RECS_MS = 1000 * 60 * 15; // 15 minutos
+const CACHE_TTL_GAME_RECS_MS = 1000 * 60 * 30; // 30 minutos
+const STALE_TTL_GAME_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
 
 export function _clearGameRecommendationCacheForTesting(): void {
   apiCache.deleteByPrefix('rec:game:');
@@ -81,7 +82,8 @@ export async function getUserGameRecommendations(
     cacheKey,
     CACHE_TTL_GAME_RECS_MS,
     () => computeUserGameRecommendations(userId, limit),
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: STALE_TTL_GAME_RECS_MS, staleWhileRevalidate: true }
   );
 }
 

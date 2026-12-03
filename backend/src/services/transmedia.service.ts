@@ -1,7 +1,8 @@
 import { prisma } from '../lib/prisma.js';
 import { apiCache } from '../lib/cache.js';
 
-const CACHE_TTL_TRANSMEDIA_RECS_MS = 1000 * 60 * 15; // 15 minutos
+const CACHE_TTL_TRANSMEDIA_RECS_MS = 1000 * 60 * 30; // 30 minutos
+const STALE_TTL_TRANSMEDIA_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
 
 export function _clearTransmediaCacheForTesting(): void {
   apiCache.deleteByPrefix('rec:transmedia:');
@@ -793,7 +794,8 @@ export async function getUserTransmediaRecommendations(
     cacheKey,
     CACHE_TTL_TRANSMEDIA_RECS_MS,
     () => computeUserTransmediaRecommendations(userId, limit),
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: STALE_TTL_TRANSMEDIA_RECS_MS, staleWhileRevalidate: true }
   );
 }
 

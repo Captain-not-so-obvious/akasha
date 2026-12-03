@@ -55,27 +55,49 @@ export async function purgeExpiredData(): Promise<{
 }
 
 /**
+ * Remove entradas de cache persistente cuja janela de stale expirou definitivamente.
+ */
+export async function purgeExpiredApiCache(): Promise<number> {
+  try {
+    const delegate = (
+      prisma as unknown as {
+        apiCache?: { deleteMany: (args: { where: { staleAt: { lt: Date } } }) => Promise<{ count: number }> };
+      }
+    ).apiCache;
+    if (!delegate || typeof delegate.deleteMany !== 'function') {
+      return 0;
+    }
+    const deleted = await delegate.deleteMany({
+      where: {
+        staleAt: { lt: new Date() },
+      },
+    });
+    return deleted.count;
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * Inicializa a rotina periódica de expurgo a cada 24 horas sem bloquear o encerramento do processo.
  */
 export function initRetentionSchedule(logger?: { info: (msg: string, meta?: unknown) => void }): NodeJS.Timeout {
+  const runCycle = (phase: string) => {
+    Promise.all([purgeExpiredData(), purgeExpiredApiCache()])
+      .then(([result, purgedApiCache]) => {
+        logger?.info(`[Retenção LGPD] ${phase}`, { ...result, purgedApiCache });
+      })
+      .catch((err) => {
+        logger?.info(`[Retenção LGPD] Falha em ${phase}`, { err });
+      });
+  };
+
   // Executa uma vez no boot
-  purgeExpiredData()
-    .then((result) => {
-      logger?.info('[Retenção LGPD] Limpeza inicial de dados concluída', result);
-    })
-    .catch((err) => {
-      logger?.info('[Retenção LGPD] Falha na limpeza inicial de dados', { err });
-    });
+  runCycle('Limpeza inicial de dados concluída');
 
   // Repete a cada 24 horas
   const interval = setInterval(() => {
-    purgeExpiredData()
-      .then((result) => {
-        logger?.info('[Retenção LGPD] Ciclo diário de retenção concluído', result);
-      })
-      .catch((err) => {
-        logger?.info('[Retenção LGPD] Falha no ciclo diário de retenção', { err });
-      });
+    runCycle('Ciclo diário de retenção concluído');
   }, 24 * 60 * 60 * 1000);
 
   interval.unref();

@@ -155,6 +155,14 @@ export const Library: React.FC = () => {
       tmdbId: media.id,
       mediaType: media.mediaType,
       status,
+      title: media.title,
+      coverUrl: media.posterUrl || undefined,
+      releaseYear: media.releaseDate ? Number(media.releaseDate.slice(0, 4)) || undefined : undefined,
+      extraMeta: {
+        overview: media.overview,
+        backdropUrl: media.backdropUrl,
+        voteAverage: media.voteAverage,
+      },
     });
   };
 

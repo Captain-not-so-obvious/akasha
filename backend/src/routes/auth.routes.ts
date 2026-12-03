@@ -1,21 +1,9 @@
 import { FastifyPluginAsync } from 'fastify';
-import jwt from 'jsonwebtoken';
+import { verifySupabaseAccessToken } from '../lib/supabaseAuth.js';
 
 interface AuthSessionBody {
   access_token: string;
   refresh_token: string;
-}
-
-interface SupabaseJwtPayload {
-  sub: string;
-  email?: string;
-  role?: string;
-  user_metadata?: {
-    avatar_url?: string;
-    picture?: string;
-    full_name?: string;
-    name?: string;
-  };
 }
 
 export const authRoutes: FastifyPluginAsync = async (fastify) => {
@@ -80,48 +68,29 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
     const supabaseUrl = process.env.SUPABASE_URL;
     const anonKey = process.env.SUPABASE_ANON_KEY;
-    const jwtSecret = process.env.SUPABASE_JWT_SECRET;
 
     try {
       let authenticatedUser: unknown = null;
+      let sawTransientFailure = false;
 
       for (const token of candidateTokens) {
-        // 1. Validação local (stateless) primeiro para evitar chamadas externas ao Supabase Auth a cada reload
-        if (jwtSecret) {
-          try {
-            const decoded = jwt.verify(token, jwtSecret) as SupabaseJwtPayload;
-            if (decoded?.sub) {
-              authenticatedUser = {
-                id: decoded.sub,
-                email: decoded.email,
-                role: decoded.role,
-                user_metadata: decoded.user_metadata ?? {},
-              };
-              break;
-            }
-          } catch {
-            // Fallback remoto se o JWT local falhar ou estiver rotacionado
-          }
+        const verification = await verifySupabaseAccessToken(token);
+        if (verification.user) {
+          authenticatedUser = {
+            id: verification.user.id,
+            email: verification.user.email,
+            role: verification.user.role,
+            user_metadata: verification.user.user_metadata,
+          };
+          break;
         }
-
-        if (supabaseUrl) {
-          const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${token}`,
-              apikey: anonKey || '',
-            },
-          });
-
-          if (res.ok) {
-            authenticatedUser = await res.json();
-            break;
-          }
+        if (verification.transientFailure) {
+          sawTransientFailure = true;
         }
       }
 
-      // Se falhou mas temos refresh_token em cookie, tenta renovar a sessão
-      if (!authenticatedUser && request.cookies?.refresh_token && supabaseUrl) {
+      // Se falhou sem erro transitório (429/5xx) e temos refresh_token em cookie, tenta renovar a sessão
+      if (!authenticatedUser && !sawTransientFailure && request.cookies?.refresh_token && supabaseUrl) {
         try {
           const refreshRes = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
             method: 'POST',
@@ -150,13 +119,20 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
             };
             reply.setCookie('access_token', refreshed.access_token, cookieOptions);
             reply.setCookie('refresh_token', refreshed.refresh_token, cookieOptions);
+          } else if (refreshRes.status === 429 || refreshRes.status >= 500) {
+            sawTransientFailure = true;
           }
         } catch {
-          // Ignora erro no refresh
+          sawTransientFailure = true;
         }
       }
 
       if (!authenticatedUser) {
+        if (sawTransientFailure) {
+          return reply.status(503).send({
+            error: 'Serviço de autenticação temporariamente sobrecarregado. Tente novamente em instantes.',
+          });
+        }
         return reply.status(401).send({ error: 'Sessão inválida ou expirada' });
       }
 

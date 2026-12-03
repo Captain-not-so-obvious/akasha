@@ -1,12 +1,21 @@
 import { apiCache } from '../lib/cache.js';
+import { externalFetch } from '../lib/externalFetch.js';
 
-const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
 const TMDB_TIMEOUT_MS = 8000;
 
-const CACHE_TTL_SEARCH_MS = 1000 * 60 * 10; // 10 minutos
-const CACHE_TTL_DETAILS_MS = 1000 * 60 * 30; // 30 minutos
-const CACHE_TTL_TRENDING_MS = 1000 * 60 * 15; // 15 minutos
+const CACHE_TTL_SEARCH_MS = 1000 * 60 * 30; // 30 minutos
+const CACHE_TTL_DETAILS_MS = 1000 * 60 * 60 * 6; // 6 horas
+const CACHE_TTL_TRENDING_MS = 1000 * 60 * 60; // 1 hora
+const CACHE_TTL_EPISODE_MS = 1000 * 60 * 60 * 2; // 2 horas
+
+const STALE_TTL_SEARCH_MS = 1000 * 60 * 60 * 24; // 24 horas
+const STALE_TTL_TRENDING_MS = 1000 * 60 * 60 * 48; // 48 horas
+const STALE_TTL_LONG_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
+
+function getTmdbBaseUrl(): string {
+  return (process.env.TMDB_API_BASE_URL || 'https://api.themoviedb.org/3').replace(/\/+$/, '');
+}
 
 export function _clearTmdbCacheForTesting(): void {
   apiCache.deleteByPrefix('tmdb:');
@@ -106,7 +115,7 @@ async function fetchTmdb(url: string): Promise<Response> {
       ? AbortSignal.timeout(TMDB_TIMEOUT_MS)
       : undefined;
 
-  return fetch(url, {
+  return externalFetch('tmdb', url, {
     headers: getHeaders(),
     ...(signal ? { signal } : {}),
   });
@@ -146,7 +155,7 @@ export async function fetchMediaDetails(
     cacheKey,
     CACHE_TTL_DETAILS_MS,
     async () => {
-      const url = `${TMDB_BASE_URL}/${mediaType}/${tmdbId}?language=pt-BR&append_to_response=watch/providers`;
+      const url = `${getTmdbBaseUrl()}/${mediaType}/${tmdbId}?language=pt-BR&append_to_response=watch/providers`;
 
       try {
         const response = await fetchTmdb(url);
@@ -185,7 +194,8 @@ export async function fetchMediaDetails(
         return null;
       }
     },
-    (val) => val !== null
+    (val) => val !== null,
+    { staleTtlMs: STALE_TTL_LONG_MS }
   );
 }
 
@@ -202,7 +212,7 @@ export async function searchMedia(
     CACHE_TTL_SEARCH_MS,
     async () => {
       const endpoint = mediaType === 'movie' ? 'search/movie' : 'search/tv';
-      const url = `${TMDB_BASE_URL}/${endpoint}?query=${encodeURIComponent(query)}&language=pt-BR&page=${page}`;
+      const url = `${getTmdbBaseUrl()}/${endpoint}?query=${encodeURIComponent(query)}&language=pt-BR&page=${page}`;
 
       try {
         const response = await fetchTmdb(url);
@@ -226,7 +236,8 @@ export async function searchMedia(
         return null;
       }
     },
-    (val) => val !== null
+    (val) => val !== null,
+    { staleTtlMs: STALE_TTL_SEARCH_MS }
   );
 }
 
@@ -240,7 +251,7 @@ export async function fetchMediaRecommendations(
     cacheKey,
     CACHE_TTL_DETAILS_MS,
     async () => {
-      const url = `${TMDB_BASE_URL}/${mediaType}/${tmdbId}/recommendations?language=pt-BR&page=1`;
+      const url = `${getTmdbBaseUrl()}/${mediaType}/${tmdbId}/recommendations?language=pt-BR&page=1`;
 
       try {
         const response = await fetchTmdb(url);
@@ -256,7 +267,7 @@ export async function fetchMediaRecommendations(
 
         // Fallback inteligente: Se o endpoint de recomendações do TMDB retornar vazio (comum em séries de TV),
         // busca o endpoint /similar que retorna mídias do mesmo gênero e temática
-        const similarUrl = `${TMDB_BASE_URL}/${mediaType}/${tmdbId}/similar?language=pt-BR&page=1`;
+        const similarUrl = `${getTmdbBaseUrl()}/${mediaType}/${tmdbId}/similar?language=pt-BR&page=1`;
         const similarResponse = await fetchTmdb(similarUrl);
         if (!similarResponse.ok) {
           if (similarResponse.status === 429) {
@@ -272,7 +283,8 @@ export async function fetchMediaRecommendations(
         return [];
       }
     },
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: STALE_TTL_LONG_MS, staleWhileRevalidate: true }
   );
 }
 
@@ -286,7 +298,7 @@ export async function fetchTrendingMedia(
     CACHE_TTL_TRENDING_MS,
     async () => {
       const typeParam = mediaType === 'all' ? 'all' : mediaType;
-      const url = `${TMDB_BASE_URL}/trending/${typeParam}/week?language=pt-BR`;
+      const url = `${getTmdbBaseUrl()}/trending/${typeParam}/week?language=pt-BR`;
 
       try {
         const response = await fetchTmdb(url);
@@ -309,7 +321,8 @@ export async function fetchTrendingMedia(
         return [];
       }
     },
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: STALE_TTL_TRENDING_MS, staleWhileRevalidate: true }
   );
 }
 
@@ -330,9 +343,9 @@ export async function fetchTvLatestEpisode(tvId: number): Promise<TvEpisodeInfo 
 
   return apiCache.getOrLoad(
     cacheKey,
-    CACHE_TTL_DETAILS_MS,
+    CACHE_TTL_EPISODE_MS,
     async () => {
-      const url = `${TMDB_BASE_URL}/tv/${tvId}?language=pt-BR`;
+      const url = `${getTmdbBaseUrl()}/tv/${tvId}?language=pt-BR`;
 
       try {
         const response = await fetchTmdb(url);
@@ -371,6 +384,7 @@ export async function fetchTvLatestEpisode(tvId: number): Promise<TvEpisodeInfo 
         return null;
       }
     },
-    (val) => val !== null
+    (val) => val !== null,
+    { staleTtlMs: STALE_TTL_SEARCH_MS }
   );
 }

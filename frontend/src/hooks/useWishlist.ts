@@ -2,6 +2,10 @@ import { useState, useCallback } from 'react';
 import type { CreateWishlistItemInput, LibraryItem, UpdateWishlistItemInput, WishlistItem } from '../types/wishlist';
 import type { MediaDetails } from '../types/media';
 import { apiFetch } from '../lib/api';
+import { invalidateClientCacheByPrefix } from '../lib/clientCache';
+
+const MAX_LEGACY_HYDRATIONS_PER_LOAD = 6;
+const LEGACY_HYDRATION_CONCURRENCY = 2;
 
 export function useWishlist() {
   const [items, setItems] = useState<LibraryItem[]>([]);
@@ -18,96 +22,130 @@ export function useWishlist() {
       
       const wishlistItems: WishlistItem[] = await res.json();
 
-      // Buscando detalhes da mídia para cada item
-      const libraryItems: LibraryItem[] = await Promise.all(
-        wishlistItems.map(async (item) => {
-          if (item.domain === 'comic') {
-            const meta = item.extraMeta as Record<string, unknown> | null | undefined;
-            const comicMedia: MediaDetails = {
-              id: Number(item.externalId) || item.id,
-              title: item.title || 'Quadrinho sem título',
-              overview: typeof meta?.description === 'string' ? meta.description : '',
-              posterUrl: item.coverUrl || '',
-              backdropUrl: '',
-              mediaType: 'movie',
-              releaseDate: item.releaseYear ? `${item.releaseYear}-01-01` : '',
-              voteAverage: typeof meta?.rating === 'number' ? (meta.rating as number) / 10 : 0,
-            };
-            return { ...item, media: comicMedia };
-          }
+      // Hidrata metadados sem rajada N+1: itens com título salvo montam localmente; legados limitados a 6 por carga com concorrência 2 e auto-cura
+      const legacyCandidates = wishlistItems.filter(
+        (item) =>
+          item.domain !== 'comic' &&
+          item.domain !== 'book' &&
+          item.domain !== 'game' &&
+          !(item.title && item.title !== 'Sem título') &&
+          Boolean(item.tmdbId && item.mediaType)
+      );
 
-          if (item.domain === 'book') {
-            const meta = item.extraMeta as Record<string, unknown> | null | undefined;
-            const bookMedia: MediaDetails = {
-              id: Number(item.externalId) || item.id,
-              title: item.title || 'Livro sem título',
-              overview: typeof meta?.description === 'string' ? meta.description : '',
-              posterUrl: item.coverUrl || '',
-              backdropUrl: '',
-              mediaType: 'movie',
-              releaseDate: item.releaseYear ? `${item.releaseYear}-01-01` : '',
-              voteAverage: 0,
-            };
-            return { ...item, media: bookMedia };
-          }
+      const legacyHydrationTargets = new Set(
+        legacyCandidates.slice(0, MAX_LEGACY_HYDRATIONS_PER_LOAD).map((item) => item.id)
+      );
+      const hydratedMediaByItemId = new Map<number, MediaDetails>();
 
-          if (item.domain === 'game' || (!item.tmdbId && item.externalId)) {
-            const meta = item.extraMeta as Record<string, unknown> | null | undefined;
-            const gameMedia: MediaDetails = {
-              id: Number(item.externalId) || item.id,
-              title: item.title || 'Jogo sem título',
-              overview: typeof meta?.summary === 'string' ? meta.summary : '',
-              posterUrl: item.coverUrl || '',
-              backdropUrl: typeof meta?.backdropUrl === 'string' ? meta.backdropUrl : '',
-              mediaType: 'movie',
-              releaseDate: item.releaseYear ? `${item.releaseYear}-01-01` : '',
-              voteAverage: typeof meta?.rating === 'number' ? (meta.rating as number) / 10 : 0,
-            };
-            return { ...item, media: gameMedia };
-          }
-
-          // Para Cinema e Séries: se os metadados já estiverem persistidos no banco, constrói a mídia diretamente
-          if (item.title && item.title !== 'Sem título') {
-            const meta = item.extraMeta as Record<string, unknown> | null | undefined;
-            const movieMedia: MediaDetails = {
-              id: item.tmdbId || Number(item.externalId) || item.id,
-              title: item.title,
-              overview: typeof meta?.overview === 'string' ? meta.overview : '',
-              posterUrl: item.coverUrl || '',
-              backdropUrl: typeof meta?.backdropUrl === 'string' ? meta.backdropUrl : '',
-              mediaType: (item.mediaType as 'movie' | 'tv') || 'movie',
-              releaseDate: item.releaseYear ? `${item.releaseYear}-01-01` : '',
-              voteAverage: typeof meta?.voteAverage === 'number' ? meta.voteAverage : 0,
-            };
-            return { ...item, media: movieMedia };
-          }
-
-          // Fallback para itens legados sem título salvo no banco
-          if (item.tmdbId && item.mediaType) {
+      const toHydrate = legacyCandidates.slice(0, MAX_LEGACY_HYDRATIONS_PER_LOAD);
+      for (let i = 0; i < toHydrate.length; i += LEGACY_HYDRATION_CONCURRENCY) {
+        const batch = toHydrate.slice(i, i + LEGACY_HYDRATION_CONCURRENCY);
+        await Promise.all(
+          batch.map(async (item) => {
+            if (!item.tmdbId || !item.mediaType) return;
             try {
               const mediaRes = await apiFetch(`/tmdb/${item.mediaType}/${item.tmdbId}`);
-              if (mediaRes.ok) {
+              if (mediaRes && mediaRes.ok) {
                 const media: MediaDetails = await mediaRes.json();
-                return { ...item, media };
+                hydratedMediaByItemId.set(item.id, media);
+                // Auto-cura em segundo plano para eliminar futuras chamadas ao TMDB
+                apiFetch(`/wishlist/${item.id}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    title: media.title,
+                    coverUrl: media.posterUrl || undefined,
+                    releaseYear: media.releaseDate ? Number(media.releaseDate.slice(0, 4)) || undefined : undefined,
+                  }),
+                }).catch(() => {});
               }
             } catch {
               // fallback em caso de erro no TMDB
             }
-          }
+          })
+        );
+      }
 
-          const fallbackMedia: MediaDetails = {
-            id: Number(item.externalId) || item.tmdbId || item.id,
-            title: item.title || 'Sem título',
-            overview: '',
+      const libraryItems: LibraryItem[] = wishlistItems.map((item) => {
+        if (item.domain === 'comic') {
+          const meta = item.extraMeta as Record<string, unknown> | null | undefined;
+          const comicMedia: MediaDetails = {
+            id: Number(item.externalId) || item.id,
+            title: item.title || 'Quadrinho sem título',
+            overview: typeof meta?.description === 'string' ? meta.description : '',
+            posterUrl: item.coverUrl || '',
+            backdropUrl: '',
+            mediaType: 'movie',
+            releaseDate: item.releaseYear ? `${item.releaseYear}-01-01` : '',
+            voteAverage: typeof meta?.rating === 'number' ? (meta.rating as number) / 10 : 0,
+          };
+          return { ...item, media: comicMedia };
+        }
+
+        if (item.domain === 'book') {
+          const meta = item.extraMeta as Record<string, unknown> | null | undefined;
+          const bookMedia: MediaDetails = {
+            id: Number(item.externalId) || item.id,
+            title: item.title || 'Livro sem título',
+            overview: typeof meta?.description === 'string' ? meta.description : '',
             posterUrl: item.coverUrl || '',
             backdropUrl: '',
             mediaType: 'movie',
             releaseDate: item.releaseYear ? `${item.releaseYear}-01-01` : '',
             voteAverage: 0,
           };
-          return { ...item, media: fallbackMedia };
-        })
-      );
+          return { ...item, media: bookMedia };
+        }
+
+        if (item.domain === 'game' || (!item.tmdbId && item.externalId)) {
+          const meta = item.extraMeta as Record<string, unknown> | null | undefined;
+          const gameMedia: MediaDetails = {
+            id: Number(item.externalId) || item.id,
+            title: item.title || 'Jogo sem título',
+            overview: typeof meta?.summary === 'string' ? meta.summary : '',
+            posterUrl: item.coverUrl || '',
+            backdropUrl: typeof meta?.backdropUrl === 'string' ? meta.backdropUrl : '',
+            mediaType: 'movie',
+            releaseDate: item.releaseYear ? `${item.releaseYear}-01-01` : '',
+            voteAverage: typeof meta?.rating === 'number' ? (meta.rating as number) / 10 : 0,
+          };
+          return { ...item, media: gameMedia };
+        }
+
+        // Para Cinema e Séries: se os metadados já estiverem persistidos no banco, constrói a mídia diretamente
+        if (item.title && item.title !== 'Sem título') {
+          const meta = item.extraMeta as Record<string, unknown> | null | undefined;
+          const movieMedia: MediaDetails = {
+            id: item.tmdbId || Number(item.externalId) || item.id,
+            title: item.title,
+            overview: typeof meta?.overview === 'string' ? meta.overview : '',
+            posterUrl: item.coverUrl || '',
+            backdropUrl: typeof meta?.backdropUrl === 'string' ? meta.backdropUrl : '',
+            mediaType: (item.mediaType as 'movie' | 'tv') || 'movie',
+            releaseDate: item.releaseYear ? `${item.releaseYear}-01-01` : '',
+            voteAverage: typeof meta?.voteAverage === 'number' ? meta.voteAverage : 0,
+          };
+          return { ...item, media: movieMedia };
+        }
+
+        if (legacyHydrationTargets.has(item.id)) {
+          const hydrated = hydratedMediaByItemId.get(item.id);
+          if (hydrated) {
+            return { ...item, media: hydrated };
+          }
+        }
+
+        const fallbackMedia: MediaDetails = {
+          id: Number(item.externalId) || item.tmdbId || item.id,
+          title: item.title || 'Sem título',
+          overview: '',
+          posterUrl: item.coverUrl || '',
+          backdropUrl: '',
+          mediaType: (item.mediaType as 'movie' | 'tv') || 'movie',
+          releaseDate: item.releaseYear ? `${item.releaseYear}-01-01` : '',
+          voteAverage: 0,
+        };
+        return { ...item, media: fallbackMedia };
+      });
 
       setItems(libraryItems);
     } catch (err: unknown) {
@@ -159,6 +197,7 @@ export function useWishlist() {
         return [newLibItem, ...filtered];
       });
 
+      invalidateClientCacheByPrefix('rec:');
       // Recarrega em background para sincronizar eventuais enriquecimentos
       fetchWishlist().catch(() => {});
     } catch (err: unknown) {
@@ -179,6 +218,7 @@ export function useWishlist() {
       // Atualiza o state local otimisticamente
       const updatedItem: WishlistItem = await res.json();
       setItems((prev) => prev.map(item => item.id === id ? { ...item, ...updatedItem } : item));
+      invalidateClientCacheByPrefix('rec:');
     } catch (err: unknown) {
       console.error('Erro em updateListItem:', err);
       throw err;
@@ -194,6 +234,7 @@ export function useWishlist() {
       if (!res.ok) throw new Error('Erro ao remover item');
       
       setItems((prev) => prev.filter(item => item.id !== id));
+      invalidateClientCacheByPrefix('rec:');
     } catch (err: unknown) {
       console.error('Erro em removeFromList:', err);
       throw err;

@@ -5,6 +5,9 @@ import type {
   CanonicalFranchiseSummary,
 } from '../types/transmedia';
 import { apiFetch } from '../lib/api';
+import { getClientCache, setClientCache } from '../lib/clientCache';
+
+const CLIENT_RECS_TTL_MS = 1000 * 60 * 5; // 5 minutos
 
 export function useTransmedia() {
   const [recommendations, setRecommendations] = useState<TransmediaRecommendationItem[]>([]);
@@ -14,6 +17,14 @@ export function useTransmedia() {
   const [error, setError] = useState<string | null>(null);
 
   const fetchRecommendations = useCallback(async (limit: number = 10) => {
+    const cacheKey = `rec:transmedia:${limit}`;
+    const cached = getClientCache<TransmediaRecommendationItem[]>(cacheKey);
+    if (cached && cached.length > 0) {
+      setRecommendations(cached);
+      setError(null);
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
     try {
@@ -22,7 +33,11 @@ export function useTransmedia() {
         throw new Error('Erro ao buscar conexões transmídia');
       }
       const data = await res.json();
-      setRecommendations(data.recommendations || []);
+      const items: TransmediaRecommendationItem[] = data.recommendations || [];
+      setRecommendations(items);
+      if (items.length > 0) {
+        setClientCache(cacheKey, items, CLIENT_RECS_TTL_MS);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Falha ao carregar conexões transmídia';
       setError(msg);

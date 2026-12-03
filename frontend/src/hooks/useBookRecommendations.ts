@@ -1,6 +1,9 @@
 import { useState, useCallback } from 'react';
 import type { BookRecommendationItem } from '../types/book';
 import { apiFetch } from '../lib/api';
+import { getClientCache, setClientCache } from '../lib/clientCache';
+
+const CLIENT_RECS_TTL_MS = 1000 * 60 * 5; // 5 minutos
 
 export function useBookRecommendations() {
   const [recommendations, setRecommendations] = useState<BookRecommendationItem[]>([]);
@@ -8,6 +11,15 @@ export function useBookRecommendations() {
   const [error, setError] = useState<string | null>(null);
 
   const fetchRecommendations = useCallback(async (limit = 10) => {
+    const cacheKey = `rec:book:${limit}`;
+    const cached = getClientCache<BookRecommendationItem[]>(cacheKey);
+
+    if (cached && cached.length > 0) {
+      setRecommendations(cached);
+      setError(null);
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
     try {
@@ -17,7 +29,11 @@ export function useBookRecommendations() {
       }
 
       const data = await res.json();
-      setRecommendations(data.recommendations || []);
+      const items: BookRecommendationItem[] = data.recommendations || [];
+      setRecommendations(items);
+      if (items.length > 0) {
+        setClientCache(cacheKey, items, CLIENT_RECS_TTL_MS);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao carregar recomendações de livros';
       setError(msg);

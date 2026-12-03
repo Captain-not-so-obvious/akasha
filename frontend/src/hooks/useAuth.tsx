@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { User, Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { clearClientCache } from '../lib/clientCache';
 
 interface AuthContextType {
   user: User | null;
@@ -39,14 +40,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (res.ok) {
           const data = await res.json();
-          if (mounted) {
-            setUser(data.user);
+          if (mounted && data.user) {
+            const nextUser = data.user as User;
+            setUser((prev) =>
+              prev?.id === nextUser.id && prev?.email === nextUser.email ? prev : nextUser
+            );
             if (localSession) setSession(localSession);
           }
         } else if (localSession?.user) {
           // Fallback caso cookies terceiros estejam bloqueados no navegador
           if (mounted) {
-            setUser(localSession.user);
+            const nextUser = localSession.user;
+            setUser((prev) =>
+              prev?.id === nextUser.id && prev?.email === nextUser.email ? prev : nextUser
+            );
             setSession(localSession);
           }
         }
@@ -66,7 +73,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSession(session);
       
       if (session && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
-        setUser(session.user);
+        const nextUser = session.user;
+        setUser((prev) =>
+          prev?.id === nextUser.id && prev?.email === nextUser.email ? prev : nextUser
+        );
         // Envia os tokens para o backend gravar nos cookies HttpOnly
         try {
           await fetch(`${BACKEND_URL}/auth/session`, {
@@ -129,7 +139,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       
       const { error } = await supabase.auth.signOut();
       if (error) throw error;
-      
+
+      clearClientCache();
       setUser(null);
     } catch (error) {
       console.error('Erro ao efetuar logout:', error);

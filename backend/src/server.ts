@@ -102,34 +102,8 @@ await fastify.register(helmet, {
   crossOriginEmbedderPolicy: false,
 });
 
-// Rate Limiting Global: Defesa contra DoS, Brute Force e Quota Exhaustion
-const maxRequests = process.env.RATE_LIMIT_MAX
-  ? Number(process.env.RATE_LIMIT_MAX)
-  : (process.env.NODE_ENV === 'production' ? 600 : 3000);
-
-await fastify.register(rateLimit, {
-  max: maxRequests,
-  timeWindow: '1 minute',
-  allowList: (req) => {
-    // Permitir verificação de integridade sem rate limiting
-    if (req.url === '/health') return true;
-    // Em desenvolvimento, permitir chamadas locais sem choking
-    if (process.env.NODE_ENV !== 'production') {
-      const ip = req.ip;
-      if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') {
-        return true;
-      }
-    }
-    return false;
-  },
-  errorResponseBuilder: (_req, context) => ({
-    statusCode: 429,
-    error: 'Too Many Requests',
-    message: `Limite de taxa de requisições excedido. Tente novamente em ${Math.ceil(context.ttl / 1000)} segundos.`,
-  }),
-});
-
 // CORS Seguro (LGPD Art. 46):
+// Registrado antes do rateLimit para garantir headers CORS mesmo em respostas 429 e preflights OPTIONS.
 // Restringe cookies e credenciais às origens permitidas (Vercel, localhost e CORS_ALLOWED_ORIGINS)
 const allowedOrigins = (
   process.env.CORS_ALLOWED_ORIGINS ||
@@ -164,6 +138,41 @@ await fastify.register(cors, {
     'Last-Event-ID',
   ],
   credentials: true,
+});
+
+// Rate Limiting Global: Defesa contra DoS, Brute Force e Quota Exhaustion
+const maxRequests = process.env.RATE_LIMIT_MAX
+  ? Number(process.env.RATE_LIMIT_MAX)
+  : (process.env.NODE_ENV === 'production' ? 600 : 3000);
+
+await fastify.register(rateLimit, {
+  max: maxRequests,
+  timeWindow: '1 minute',
+  allowList: (req) => {
+    // Permitir preflight CORS e verificação de integridade sem rate limiting
+    if (req.method === 'OPTIONS') return true;
+    if (req.url === '/health') return true;
+    // Em desenvolvimento, permitir chamadas locais sem choking
+    if (process.env.NODE_ENV !== 'production') {
+      const ip = req.ip;
+      if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') {
+        return true;
+      }
+    }
+    return false;
+  },
+  errorResponseBuilder: (req, context) => {
+    fastify.log.warn(
+      { ip: req.ip, url: stripSensitiveQuery(req.url), max: context.max },
+      '[RateLimit] Limite Fastify atingido'
+    );
+    return {
+      statusCode: 429,
+      error: 'Too Many Requests',
+      source: 'fastify-rate-limit',
+      message: `Limite de taxa de requisições excedido. Tente novamente em ${Math.ceil(context.ttl / 1000)} segundos.`,
+    };
+  },
 });
 
 // Registro de rotas com prefixo

@@ -2,7 +2,8 @@ import { prisma } from '../lib/prisma.js';
 import { apiCache } from '../lib/cache.js';
 import { DomainType } from '@prisma/client';
 
-const CACHE_TTL_BOOK_RECS_MS = 1000 * 60 * 15; // 15 minutos
+const CACHE_TTL_BOOK_RECS_MS = 1000 * 60 * 30; // 30 minutos
+const STALE_TTL_BOOK_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
 
 export function _clearBookRecommendationCacheForTesting(): void {
   apiCache.deleteByPrefix('rec:book:');
@@ -112,7 +113,8 @@ export async function getUserBookRecommendations(
     cacheKey,
     CACHE_TTL_BOOK_RECS_MS,
     () => computeUserBookRecommendations(userId, limit),
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: STALE_TTL_BOOK_RECS_MS, staleWhileRevalidate: true }
   );
 }
 

@@ -1,7 +1,8 @@
 import { apiCache } from '../lib/cache.js';
+import { externalFetch } from '../lib/externalFetch.js';
 
-const CACHE_TTL_BOOKS_SEARCH_MS = 1000 * 60 * 10; // 10 minutos
-const CACHE_TTL_BOOKS_DETAILS_MS = 1000 * 60 * 30; // 30 minutos
+const CACHE_TTL_BOOKS_SEARCH_MS = 1000 * 60 * 30; // 30 minutos
+const CACHE_TTL_BOOKS_DETAILS_MS = 1000 * 60 * 60 * 6; // 6 horas
 
 export function _clearBooksCacheForTesting(): void {
   apiCache.deleteByPrefix('books:');
@@ -228,7 +229,7 @@ export async function searchOpenLibrary(query: string, limit = 12): Promise<Book
       ? `${OPEN_LIBRARY_BASE_URL}/search.json?isbn=${encodeURIComponent(cleanIsbn)}&limit=${maxResults}&fields=${fields}`
       : `${OPEN_LIBRARY_BASE_URL}/search.json?q=${encodeURIComponent(trimmed)}&limit=${maxResults}&fields=${fields}`;
 
-    const res = await fetch(url);
+    const res = await externalFetch('books', url);
     if (!res.ok) return [];
 
     const data = (await res.json()) as OpenLibrarySearchResponse;
@@ -251,7 +252,7 @@ export async function fetchOpenLibraryBookDetails(workId: string): Promise<BookD
 
   try {
     const workUrl = `${OPEN_LIBRARY_BASE_URL}/works/${encodeURIComponent(cleanId)}.json`;
-    const res = await fetch(workUrl);
+    const res = await externalFetch('books', workUrl);
     if (!res.ok) return null;
 
     const data = (await res.json()) as OpenLibraryWorkResponse;
@@ -274,7 +275,7 @@ export async function fetchOpenLibraryBookDetails(workId: string): Promise<BookD
     let publisher: string | undefined;
     let pageCount: number | undefined;
 
-    const searchRes = await fetch(searchUrl);
+    const searchRes = await externalFetch('books', searchUrl);
     if (searchRes.ok) {
       const searchData = (await searchRes.json()) as OpenLibrarySearchResponse;
       const doc = searchData.docs?.[0];
@@ -342,7 +343,7 @@ export async function searchBooks(query: string, limit = 12): Promise<BookDetail
           ? `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(formattedQuery)}&maxResults=${maxResults}${apiKeyParam}`
           : `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(formattedQuery)}&langRestrict=pt&maxResults=${maxResults}${apiKeyParam}`;
 
-        const res = await fetch(primaryUrl);
+        const res = await externalFetch('books', primaryUrl);
         if (res.ok) {
           const data = (await res.json()) as GoogleBooksResponse;
           if (Array.isArray(data.items) && data.items.length > 0) {
@@ -352,7 +353,7 @@ export async function searchBooks(query: string, limit = 12): Promise<BookDetail
           // Se não retornou nada com langRestrict=pt e não era ISBN, tenta sem restrição de idioma
           if (!isIsbnOnly) {
             const fallbackUrl = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(formattedQuery)}&maxResults=${maxResults}${apiKeyParam}`;
-            const fallbackRes = await fetch(fallbackUrl);
+            const fallbackRes = await externalFetch('books', fallbackUrl);
             if (fallbackRes.ok) {
               const fallbackData = (await fallbackRes.json()) as GoogleBooksResponse;
               if (Array.isArray(fallbackData.items) && fallbackData.items.length > 0) {
@@ -400,7 +401,7 @@ export async function fetchBookDetails(volumeId: string): Promise<BookDetails | 
 
       try {
         const url = `${GOOGLE_BOOKS_BASE_URL}/${encodeURIComponent(cleanId)}${apiKeyParam}`;
-        const res = await fetch(url);
+        const res = await externalFetch('books', url);
         if (res.ok) {
           const item = (await res.json()) as GoogleBooksVolumeItem;
           if (item && item.id) {
@@ -439,7 +440,7 @@ export async function fetchPopularBooks(limit = 12): Promise<BookDetails[]> {
         const query = 'subject:Fiction OR subject:Literature OR "Machado de Assis" OR "Clarice Lispector"';
         const url = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(query)}&langRestrict=pt&orderBy=relevance&maxResults=${maxResults}${apiKeyParam}`;
 
-        const res = await fetch(url);
+        const res = await externalFetch('books', url);
         if (res.ok) {
           const data = (await res.json()) as GoogleBooksResponse;
           if (Array.isArray(data.items) && data.items.length > 0) {
@@ -453,7 +454,8 @@ export async function fetchPopularBooks(limit = 12): Promise<BookDetails[]> {
       // Fallback Open Library para clássicos populares
       return searchOpenLibrary('Machado de Assis OR Tolkien OR Clarice Lispector OR George Orwell', limit);
     },
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: 1000 * 60 * 60 * 24 * 7, staleWhileRevalidate: true }
   );
 }
 
@@ -477,7 +479,7 @@ export async function searchBooksByAuthor(author: string, limit = 8): Promise<Bo
         const query = `inauthor:"${cleanAuthor}"`;
         const url = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(query)}&langRestrict=pt&orderBy=relevance&maxResults=${maxResults}${apiKeyParam}`;
 
-        const res = await fetch(url);
+        const res = await externalFetch('books', url);
         if (res.ok) {
           const data = (await res.json()) as GoogleBooksResponse;
           if (Array.isArray(data.items) && data.items.length > 0) {
@@ -491,7 +493,8 @@ export async function searchBooksByAuthor(author: string, limit = 8): Promise<Bo
       // Fallback Open Library por autor
       return searchOpenLibrary(`author:"${cleanAuthor}"`, limit);
     },
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: 1000 * 60 * 60 * 24 * 7, staleWhileRevalidate: true }
   );
 }
 
@@ -515,7 +518,7 @@ export async function searchBooksBySubject(subject: string, limit = 8): Promise<
         const query = `subject:"${cleanSubject}"`;
         const url = `${GOOGLE_BOOKS_BASE_URL}?q=${encodeURIComponent(query)}&langRestrict=pt&orderBy=relevance&maxResults=${maxResults}${apiKeyParam}`;
 
-        const res = await fetch(url);
+        const res = await externalFetch('books', url);
         if (res.ok) {
           const data = (await res.json()) as GoogleBooksResponse;
           if (Array.isArray(data.items) && data.items.length > 0) {
@@ -529,6 +532,7 @@ export async function searchBooksBySubject(subject: string, limit = 8): Promise<
       // Fallback Open Library por assunto
       return searchOpenLibrary(`subject:"${cleanSubject}"`, limit);
     },
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: 1000 * 60 * 60 * 24 * 7, staleWhileRevalidate: true }
   );
 }

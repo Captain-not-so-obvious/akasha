@@ -330,3 +330,17 @@
 | 16.2 | **Cooldown de Episódios & Proxy/Auth (`server.ts`, `auth.routes.ts`):** `trustProxy: true` no Fastify, JWT stateless em `GET /auth/me` e cooldown de 4h em `checkNewEpisodesForWatching` | 🟡 | Fase 2, 13 | **Done** |
 | 16.3 | **Otimizações SPA (`App.tsx`, `api.ts`, `Search.tsx`):** Shell persistente de rotas protegidas, trava *single-flight* no `refreshSession()` e *lazy loading* de populares por aba na Busca | 🟡 | Fase 3 | **Done** |
 | 16.4 | **Cobertura de Testes Automatizados:** Testes unitários de `TtlCache`, deduplicação/não-cacheamento de 429 no TMDB, cooldown de episódios, single-flight de sessão e `enabled=false` nos hooks de busca | 🟡 | 16.1–16.3 | **Done** |
+
+---
+
+## FASE 17 — Cache Persistente L1/L2, SWR, Auth JWKS & Controle de Concorrência (100% Concluída)
+> 📄 **Spec:** [`specs/SPEC-025-persistent-cache-swr-auth-jwks-and-rate-limit-resilience.md`](specs/SPEC-025-persistent-cache-swr-auth-jwks-and-rate-limit-resilience.md)  
+**Objetivo:** Blindar o Akasha em produção (Render Free Tier + Vercel + Supabase) contra perdas de cache em hibernação, tempestades de autenticação JWT/refresh no Supabase e bloqueios HTTP `429` em todas as APIs externas com arquitetura 100% sem custo adicional.
+
+| # | Feature | Complexidade | Dependência | Status |
+|---|---|---|---|---|
+| 17.1 | **Cache L2 PostgreSQL + SWR (`schema.prisma`, `cache.ts`, `retention.service.ts`):** Persistência de cache na tabela `api_cache`, *Stale-While-Revalidate* e fallback resiliente a `429` com expurgo automático | 🔴 | Fase 16 | **Done** |
+| 17.2 | **Auth JWKS & Ordem CORS/Rate-Limit (`supabaseAuth.ts`, `auth.middleware.ts`, `auth.routes.ts`, `server.ts`):** Validação local `HS256`/`ES256`/`RS256`, cache de fallback remoto/perfil, contenção de loop de refresh (`503`) e CORS antes do rate-limit | 🟡 | Fases 2, 14 | **Done** |
+| 17.3 | **Fila de Concorrência & Circuit Breaker (`externalFetch.ts` & Services):** Semáforo FIFO, `Retry-After` backoff, circuit breaker por provedor e suporte opcional a `TMDB_API_BASE_URL` | 🟡 | Fase 16 | **Done** |
+| 17.4 | **Auto-Cura N+1 & Cache de Sessão SPA (`clientCache.ts`, `Library.tsx`, `useWishlist.ts`, `useSearch.ts`, `useAuth.tsx`):** Eliminação de buscas repetidas de legados, cache em `sessionStorage`, `AbortController` e estabilidade de usuário | 🟡 | Fase 16 | **Done** |
+| 17.5 | **Cobertura de Testes Automatizados:** Testes unitários de L2/SWR/fallback em `cache.test.ts`, concorrência/circuit breaker em `externalFetch.test.ts`, JWKS/429 em `supabaseAuth.test.ts` e `clientCache.test.ts` | 🟡 | 17.1–17.4 | **Done** |

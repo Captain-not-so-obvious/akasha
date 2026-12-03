@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { MediaType, SearchResult, MediaDetails } from '../types/media';
 import { apiFetch } from '../lib/api';
+import { getClientCache, setClientCache } from '../lib/clientCache';
 
 const DEBOUNCE_DELAY_MS = 400;
+const CLIENT_SEARCH_TTL_MS = 1000 * 60 * 3; // 3 minutos
 
 interface UseSearchReturn {
   results: MediaDetails[];
@@ -15,7 +17,8 @@ interface UseSearchReturn {
 }
 
 /**
- * Hook responsável por buscar mídias no backend com debounce automático.
+ * Hook responsável por buscar mídias no backend com debounce automático,
+ * cache local em sessão e cancelamento via AbortController.
  *
  * Comportamento de plataforma:
  * - TV/D-Pad: O debounce evita excesso de requisições ao navegar letra por letra com o controle remoto.
@@ -37,8 +40,9 @@ export function useSearch(query: string, mediaType: MediaType): UseSearchReturn 
   }, []);
 
   useEffect(() => {
+    const trimmedQuery = query.trim();
     // Limpa os resultados ao trocar de tipo ou ao query ser curto demais
-    if (query.trim().length < 2) {
+    if (trimmedQuery.length < 2) {
       setResults([]);
       setTotalResults(0);
       setTotalPages(0);
@@ -46,14 +50,31 @@ export function useSearch(query: string, mediaType: MediaType): UseSearchReturn 
       return;
     }
 
+    const cacheKey = `search:tmdb:${mediaType}:${trimmedQuery.toLowerCase()}`;
+    if (fetchTrigger === 0) {
+      const cached = getClientCache<SearchResult>(cacheKey);
+      if (cached) {
+        setResults(cached.results);
+        setTotalResults(cached.totalResults);
+        setTotalPages(cached.totalPages);
+        setError(null);
+        setIsLoading(false);
+        return;
+      }
+    }
+
     let cancelled = false;
+    const controller = new AbortController();
 
     const timerId = setTimeout(async () => {
       setIsLoading(true);
       setError(null);
 
       try {
-        const response = await apiFetch(`/tmdb/search?q=${encodeURIComponent(query.trim())}&type=${mediaType}`);
+        const response = await apiFetch(
+          `/tmdb/search?q=${encodeURIComponent(trimmedQuery)}&type=${mediaType}`,
+          { signal: controller.signal }
+        );
 
         if (!response.ok) {
           const body = await response.json() as { error?: string };
@@ -66,8 +87,12 @@ export function useSearch(query: string, mediaType: MediaType): UseSearchReturn 
           setResults(data.results);
           setTotalResults(data.totalResults);
           setTotalPages(data.totalPages);
+          setClientCache(cacheKey, data, CLIENT_SEARCH_TTL_MS);
         }
       } catch (err: unknown) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return;
+        }
         if (!cancelled) {
           const message = err instanceof Error ? err.message : 'Erro desconhecido na busca.';
           setError(message);
@@ -83,6 +108,7 @@ export function useSearch(query: string, mediaType: MediaType): UseSearchReturn 
     return () => {
       cancelled = true;
       clearTimeout(timerId);
+      controller.abort();
     };
   }, [query, mediaType, fetchTrigger]);
 

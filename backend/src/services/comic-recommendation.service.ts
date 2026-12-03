@@ -2,7 +2,8 @@ import { prisma } from '../lib/prisma.js';
 import { apiCache } from '../lib/cache.js';
 import { DomainType } from '@prisma/client';
 
-const CACHE_TTL_COMIC_RECS_MS = 1000 * 60 * 15; // 15 minutos
+const CACHE_TTL_COMIC_RECS_MS = 1000 * 60 * 30; // 30 minutos
+const STALE_TTL_COMIC_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
 
 export function _clearComicRecommendationCacheForTesting(): void {
   apiCache.deleteByPrefix('rec:comic:');
@@ -408,7 +409,8 @@ export async function getUserComicRecommendations(
     cacheKey,
     CACHE_TTL_COMIC_RECS_MS,
     () => computeUserComicRecommendations(userId, limit, targetType),
-    (val) => Array.isArray(val) && val.length > 0
+    (val) => Array.isArray(val) && val.length > 0,
+    { staleTtlMs: STALE_TTL_COMIC_RECS_MS, staleWhileRevalidate: true }
   );
 }
 

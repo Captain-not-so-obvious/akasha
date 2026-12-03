@@ -1,3 +1,5 @@
+import { externalFetch } from '../lib/externalFetch.js';
+
 export interface ComicIssueItem {
   id: string;
   name: string;
@@ -225,7 +227,7 @@ export async function searchMangaFromAniList(query: string, limit = 8): Promise<
   `;
 
   try {
-    const res = await fetch('https://graphql.anilist.co', {
+    const res = await externalFetch('comics', 'https://graphql.anilist.co', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -340,7 +342,7 @@ export async function getMangaDetailsFromAniList(anilistId: number): Promise<Com
   `;
 
   try {
-    const res = await fetch('https://graphql.anilist.co', {
+    const res = await externalFetch('comics', 'https://graphql.anilist.co', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -420,7 +422,7 @@ export async function searchComicsFromComicVine(query: string, limit = 8): Promi
     const encoded = encodeURIComponent(query);
     const url = `https://comicvine.gamespot.com/api/volumes/?api_key=${apiKey}&format=json&filter=name:${encoded}&limit=${limit}`;
 
-    const res = await fetch(url, {
+    const res = await externalFetch('comics', url, {
       headers: {
         'User-Agent': 'AkashaMediaHub/1.0.0',
         Accept: 'application/json',
@@ -489,7 +491,7 @@ export async function getComicDetailsFromComicVine(comicVineId: string): Promise
   try {
     const url = `https://comicvine.gamespot.com/api/${resourceType}/${prefix}-${rawNumericId}/?api_key=${apiKey}&format=json&field_list=id,name,deck,description,image,publisher,start_year,count_of_issues,issues`;
 
-    const res = await fetch(url, {
+    const res = await externalFetch('comics', url, {
       headers: {
         'User-Agent': 'AkashaMediaHub/1.0.0',
         Accept: 'application/json',
@@ -589,7 +591,7 @@ export async function fetchPopularMangaFromAniList(limit = 6): Promise<ComicDeta
   `;
 
   try {
-    const res = await fetch('https://graphql.anilist.co', {
+    const res = await externalFetch('comics', 'https://graphql.anilist.co', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -710,7 +712,7 @@ export async function fetchMangaRecommendationsFromAniList(
   `;
 
   try {
-    const res = await fetch('https://graphql.anilist.co', {
+    const res = await externalFetch('comics', 'https://graphql.anilist.co', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -885,7 +887,7 @@ export async function fetchMangaByGenresFromAniList(
   `;
 
   try {
-    const res = await fetch('https://graphql.anilist.co', {
+    const res = await externalFetch('comics', 'https://graphql.anilist.co', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

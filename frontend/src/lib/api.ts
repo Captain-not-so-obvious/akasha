@@ -61,6 +61,9 @@ export async function apiFetch(endpoint: string, options: RequestInit = {}): Pro
       credentials: 'include',
     });
   } catch (networkErr) {
+    if (options.signal?.aborted) {
+      throw networkErr;
+    }
     // Tolerância a falhas transitórias de conexão durante hot-reloads ou oscilações de rede (GET idempotente)
     if (isGet) {
       await new Promise((resolve) => setTimeout(resolve, 600));

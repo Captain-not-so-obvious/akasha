@@ -214,3 +214,14 @@ model PushSubscription {
   @@map("push_subscriptions")
 }
 
+model ApiCache {
+  key       String   @id
+  value     Json
+  expiresAt DateTime @map("expires_at")
+  staleAt   DateTime @map("stale_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([staleAt])
+  @@map("api_cache")
+}
+
