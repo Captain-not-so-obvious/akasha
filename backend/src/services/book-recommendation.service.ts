@@ -2,8 +2,8 @@ import { prisma } from '../lib/prisma.js';
 import { apiCache } from '../lib/cache.js';
 import { DomainType } from '@prisma/client';
 
-const CACHE_TTL_BOOK_RECS_MS = 1000 * 60 * 30; // 30 minutos
-const STALE_TTL_BOOK_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
+const CACHE_TTL_BOOK_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias (invalidado reativamente por mutações)
+const STALE_TTL_BOOK_RECS_MS = 1000 * 60 * 60 * 24 * 30; // 30 dias
 
 export function _clearBookRecommendationCacheForTesting(): void {
   apiCache.deleteByPrefix('rec:book:');

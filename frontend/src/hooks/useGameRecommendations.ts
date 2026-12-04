@@ -3,7 +3,7 @@ import type { GameRecommendationItem } from '../types/game';
 import { apiFetch } from '../lib/api';
 import { getClientCache, setClientCache } from '../lib/clientCache';
 
-const CLIENT_RECS_TTL_MS = 1000 * 60 * 5; // 5 minutos
+const CLIENT_RECS_TTL_MS = 1000 * 60 * 30; // 30 minutos
 
 export function useGameRecommendations() {
   const [recommendations, setRecommendations] = useState<GameRecommendationItem[]>([]);

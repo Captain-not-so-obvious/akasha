@@ -3,8 +3,8 @@ import { apiCache } from '../lib/cache.js';
 import { fetchMediaRecommendations, fetchTrendingMedia, MediaDetails } from './tmdb.service.js';
 import { RecommendedItem } from '../schemas/recommendation.schema.js';
 
-const CACHE_TTL_USER_RECS_MS = 1000 * 60 * 30; // 30 minutos
-const STALE_TTL_USER_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
+const CACHE_TTL_USER_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias (invalidado reativamente por mutações)
+const STALE_TTL_USER_RECS_MS = 1000 * 60 * 60 * 24 * 30; // 30 dias
 
 export function _clearRecommendationCacheForTesting(): void {
   apiCache.deleteByPrefix('rec:movie:');

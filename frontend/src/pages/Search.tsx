@@ -255,6 +255,12 @@ export const SearchPage: React.FC = () => {
         notes: review,
         title: media.title,
         posterPath: media.posterUrl || undefined,
+        releaseYear: media.releaseDate ? Number(media.releaseDate.slice(0, 4)) || undefined : undefined,
+        extraMeta: {
+          overview: media.overview,
+          backdropUrl: media.backdropUrl,
+          voteAverage: media.voteAverage,
+        },
       });
       setPendingRatingMedia(null);
       setRatingModalOpen(false);
@@ -478,6 +484,12 @@ export const SearchPage: React.FC = () => {
             status,
             title: media.title,
             posterPath: media.posterUrl || undefined,
+            releaseYear: media.releaseDate ? Number(media.releaseDate.slice(0, 4)) || undefined : undefined,
+            extraMeta: {
+              overview: media.overview,
+              backdropUrl: media.backdropUrl,
+              voteAverage: media.voteAverage,
+            },
           });
         }}
       />

@@ -29,7 +29,9 @@ Mesmo após a introdução do cache em memória (`TtlCache`), a operação em pr
 * `TtlCache.getOrLoad()` consulta L1 RAM → L2 PostgreSQL → upstream, com:
   * **Stale-While-Revalidate (`staleWhileRevalidate: true`):** retorna dados dentro da janela `staleAt` instantaneamente e atualiza L1+L2 em segundo plano via *single-flight*.
   * **Fallback Resiliente a 429:** se o *loader* retornar valor rejeitado por `shouldCache` (`[]`, `null`) ou lançar erro, devolve o último registro *stale* válido e reaquece L1 por 60s.
-  * **Invalidação Suave (`markStaleByPrefix`):** mutações em `/wishlist` expiram o TTL fresco (`expiresAt = 0`) preservando o último resultado válido como rede de segurança se a API externa estiver limitada.
+  * **Invalidação Suave e por Domínio (`invalidateUserCaches(userId, domain)`):** mutações em `/wishlist` expiram o TTL fresco (`expiresAt = 0`) apenas do domínio modificado + `transmedia`, preservando os demais domínios e mantendo o último resultado válido como fallback se a API externa estiver limitada.
+  * **TTL Orientado a Eventos (7 dias / Stale 30 dias):** recomendações permanecem cacheadas no Supabase por até 7 dias (e 30 min no `sessionStorage` do frontend), sendo recalculadas na prática apenas quando o usuário adiciona, avalia ou remove obras do domínio correspondente.
+  * **Auto-Cura Silenciosa de Metadados:** `PATCH /wishlist/:id` detecta quando apenas `title`, `coverUrl`, `releaseYear` ou `extraMeta` são enviados (sem mudança de `status`, `userRating` ou `notes`) e persiste os dados sem gerar evento `STATUS_CHANGED` nem invalidar recomendações.
 * **Expurgo LGPD/Manutenção (`retention.service.ts`):** `purgeExpiredApiCache()` remove entradas com `staleAt` expirado no ciclo diário sem alterar dados pessoais.
 
 ### 2.2 Verificação JWT Local JWKS & Proteção contra Tempestade de Refresh (`supabaseAuth.ts`, `auth.middleware.ts`, `auth.routes.ts`, `server.ts`)
@@ -41,12 +43,12 @@ Mesmo após a introdução do cache em memória (`TtlCache`), a operação em pr
 ### 2.3 Fila de Concorrência, Backoff `Retry-After` e Circuit Breaker (`externalFetch.ts` & Services)
 * `externalFetch(provider, url, init, options)` impõe limite de concorrência FIFO e espaçamento mínimo por provedor (`tmdb`, `igdb`, `books`, `comics`), realiza retry respeitando `Retry-After` e abre circuit breaker temporário (15s) após exaustão de `429`.
 * `tmdb.service.ts` passa a aceitar `TMDB_API_BASE_URL` opcional para permitir proxy gratuito (ex: Cloudflare Worker) caso o IP compartilhado do Render Free Tier sofra bloqueio severo.
-* `recommendation.service.ts` reduz o fan-out inicial de 6 para 4 sementes e todos os motores de recomendação utilizam TTL fresco de 30 min com janela stale SWR de 7 dias.
+* `recommendation.service.ts` reduz o fan-out inicial de 6 para 4 sementes e todos os motores de recomendação utilizam TTL fresco orientado a eventos de **7 dias** com janela stale SWR de **30 dias**.
 
 ### 2.4 Eliminação de N+1, Auto-Cura e Cache no Frontend
 * `clientCache.ts` armazena buscas (3 min) e recomendações (5 min) em memória + `sessionStorage` (`akasha_cache:*`), invalidando prefixo `rec:` em mutações da biblioteca e limpando no `signOut`.
 * `useSearch.ts` usa `AbortController` para cancelar buscas obsoletas (com guarda em `apiFetch` para não retentar requisições abortadas).
-* `Library.tsx` passa `title`, `coverUrl`, `releaseYear` e `extraMeta` ao adicionar itens; `useWishlist.ts` limita hidratação legada a 6 itens com concorrência 2 e dispara `PATCH /wishlist/:id` para auto-curar registros antigos no PostgreSQL.
+* `Library.tsx` e `Search.tsx` passam `title`, `coverUrl`/`posterPath`, `releaseYear` e `extraMeta` ao adicionar itens; `useWishlist.ts` hidrata itens legados sem título em lotes controlados (até 24 por carga, concorrência 2) e dispara `PATCH /wishlist/:id` silencioso para auto-curar registros antigos no PostgreSQL.
 * `useAuth.tsx` estabiliza a referência de `user` (comparando `id` e `email`) evitando re-disparos duplicados em `Navbar` e `ConsentGate`.
 
 ---

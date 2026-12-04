@@ -203,4 +203,22 @@ describe('lib/cache: TtlCache & Single-Flight Deduplication', () => {
     });
     expect(afterError).toEqual(['Recomendacao Valida']);
   });
+
+  it('invalidateUserCaches com domain específico deve invalidar apenas o domínio alterado e transmedia', () => {
+    apiCache.set('rec:movie:user-1:all:12', ['m1'], 60_000);
+    apiCache.set('rec:game:user-1:12', ['g1'], 60_000);
+    apiCache.set('rec:book:user-1:12', ['b1'], 60_000);
+    apiCache.set('rec:comic:user-1:all:12', ['c1'], 60_000);
+    apiCache.set('rec:transmedia:user-1:10', ['t1'], 60_000);
+    apiCache.set('episodes:check:user-1', true, 60_000);
+
+    invalidateUserCaches('user-1', 'book');
+
+    expect(apiCache.get('rec:book:user-1:12')).toBeNull();
+    expect(apiCache.get('rec:transmedia:user-1:10')).toBeNull();
+    expect(apiCache.get('rec:movie:user-1:all:12')).toEqual(['m1']);
+    expect(apiCache.get('rec:game:user-1:12')).toEqual(['g1']);
+    expect(apiCache.get('rec:comic:user-1:all:12')).toEqual(['c1']);
+    expect(apiCache.get('episodes:check:user-1')).toBe(true);
+  });
 });

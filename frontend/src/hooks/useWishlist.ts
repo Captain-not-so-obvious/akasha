@@ -4,8 +4,18 @@ import type { MediaDetails } from '../types/media';
 import { apiFetch } from '../lib/api';
 import { invalidateClientCacheByPrefix } from '../lib/clientCache';
 
-const MAX_LEGACY_HYDRATIONS_PER_LOAD = 6;
+const MAX_LEGACY_HYDRATIONS_PER_LOAD = 24;
 const LEGACY_HYDRATION_CONCURRENCY = 2;
+
+function invalidateRecommendationCacheForDomain(domain?: string): void {
+  if (!domain) {
+    invalidateClientCacheByPrefix('rec:');
+    return;
+  }
+  const normalized = domain === 'tv' ? 'movie' : domain;
+  invalidateClientCacheByPrefix(`rec:${normalized}:`);
+  invalidateClientCacheByPrefix('rec:transmedia:');
+}
 
 export function useWishlist() {
   const [items, setItems] = useState<LibraryItem[]>([]);
@@ -23,14 +33,23 @@ export function useWishlist() {
       const wishlistItems: WishlistItem[] = await res.json();
 
       // Hidrata metadados sem rajada N+1: itens com título salvo montam localmente; legados limitados a 6 por carga com concorrência 2 e auto-cura
-      const legacyCandidates = wishlistItems.filter(
-        (item) =>
-          item.domain !== 'comic' &&
-          item.domain !== 'book' &&
-          item.domain !== 'game' &&
-          !(item.title && item.title !== 'Sem título') &&
-          Boolean(item.tmdbId && item.mediaType)
-      );
+      const statusPriority: Record<string, number> = {
+        watching: 0,
+        plan_to_watch: 1,
+        completed: 2,
+        dropped: 3,
+      };
+
+      const legacyCandidates = wishlistItems
+        .filter(
+          (item) =>
+            item.domain !== 'comic' &&
+            item.domain !== 'book' &&
+            item.domain !== 'game' &&
+            !(item.title && item.title !== 'Sem título') &&
+            Boolean(item.tmdbId && item.mediaType)
+        )
+        .sort((a, b) => (statusPriority[a.status] ?? 9) - (statusPriority[b.status] ?? 9));
 
       const legacyHydrationTargets = new Set(
         legacyCandidates.slice(0, MAX_LEGACY_HYDRATIONS_PER_LOAD).map((item) => item.id)
@@ -55,6 +74,11 @@ export function useWishlist() {
                     title: media.title,
                     coverUrl: media.posterUrl || undefined,
                     releaseYear: media.releaseDate ? Number(media.releaseDate.slice(0, 4)) || undefined : undefined,
+                    extraMeta: {
+                      overview: media.overview,
+                      backdropUrl: media.backdropUrl,
+                      voteAverage: media.voteAverage,
+                    },
                   }),
                 }).catch(() => {});
               }
@@ -197,7 +221,7 @@ export function useWishlist() {
         return [newLibItem, ...filtered];
       });
 
-      invalidateClientCacheByPrefix('rec:');
+      invalidateRecommendationCacheForDomain(createdItem.domain || data.domain || data.mediaType);
       // Recarrega em background para sincronizar eventuais enriquecimentos
       fetchWishlist().catch(() => {});
     } catch (err: unknown) {
@@ -218,7 +242,7 @@ export function useWishlist() {
       // Atualiza o state local otimisticamente
       const updatedItem: WishlistItem = await res.json();
       setItems((prev) => prev.map(item => item.id === id ? { ...item, ...updatedItem } : item));
-      invalidateClientCacheByPrefix('rec:');
+      invalidateRecommendationCacheForDomain(updatedItem.domain);
     } catch (err: unknown) {
       console.error('Erro em updateListItem:', err);
       throw err;
@@ -233,8 +257,9 @@ export function useWishlist() {
 
       if (!res.ok) throw new Error('Erro ao remover item');
       
+      const removedDomain = items.find((item) => item.id === id)?.domain;
       setItems((prev) => prev.filter(item => item.id !== id));
-      invalidateClientCacheByPrefix('rec:');
+      invalidateRecommendationCacheForDomain(removedDomain);
     } catch (err: unknown) {
       console.error('Erro em removeFromList:', err);
       throw err;

@@ -396,20 +396,41 @@ export function createPrismaCacheStore(): PersistentCacheStore {
 
 export const apiCache = new TtlCache(1000, createPrismaCacheStore());
 
+export type CacheDomain = 'movie' | 'tv' | 'game' | 'book' | 'comic';
+
 /**
  * Invalida caches de recomendações (marcando como stale para preservar fallback em 429)
  * e verificação de episódios de um usuário após mutações na biblioteca.
+ * Quando `domain` é informado, invalida somente o domínio alterado + `transmedia`.
  */
-export function invalidateUserCaches(userId: string): void {
-  const recommendationPrefixes = [
-    `rec:movie:${userId}:`,
-    `rec:game:${userId}:`,
-    `rec:book:${userId}:`,
-    `rec:comic:${userId}:`,
-    `rec:transmedia:${userId}:`,
-  ];
-  for (const prefix of recommendationPrefixes) {
-    apiCache.markStaleByPrefix(prefix);
+export function invalidateUserCaches(userId: string, domain?: CacheDomain): void {
+  if (!domain) {
+    const allPrefixes = [
+      `rec:movie:${userId}:`,
+      `rec:game:${userId}:`,
+      `rec:book:${userId}:`,
+      `rec:comic:${userId}:`,
+      `rec:transmedia:${userId}:`,
+    ];
+    for (const prefix of allPrefixes) {
+      apiCache.markStaleByPrefix(prefix);
+    }
+    apiCache.deleteByPrefix(`episodes:check:${userId}`);
+    return;
   }
-  apiCache.deleteByPrefix(`episodes:check:${userId}`);
+
+  const domainPrefixMap: Record<CacheDomain, string> = {
+    movie: `rec:movie:${userId}:`,
+    tv: `rec:movie:${userId}:`,
+    game: `rec:game:${userId}:`,
+    book: `rec:book:${userId}:`,
+    comic: `rec:comic:${userId}:`,
+  };
+
+  apiCache.markStaleByPrefix(domainPrefixMap[domain]);
+  apiCache.markStaleByPrefix(`rec:transmedia:${userId}:`);
+
+  if (domain === 'tv') {
+    apiCache.deleteByPrefix(`episodes:check:${userId}`);
+  }
 }

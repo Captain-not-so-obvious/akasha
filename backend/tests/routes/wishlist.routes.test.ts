@@ -213,6 +213,42 @@ describe('Integration: Wishlist Routes', () => {
     );
   });
 
+  it('PATCH /wishlist/:id - auto-cura apenas de metadados não deve gravar atividade no feed nem alterar status', async () => {
+    const existingItem = {
+      id: 2,
+      userId: 'user-123',
+      domain: 'movie',
+      externalId: '550',
+      tmdbId: 550,
+      mediaType: 'movie',
+      status: 'watching',
+      userRating: null,
+      notes: null,
+      title: 'Sem título',
+    };
+    const healedItem = {
+      ...existingItem,
+      title: 'Fight Club',
+      coverUrl: 'https://image.tmdb.org/t/p/w500/poster.jpg',
+    };
+
+    vi.mocked(prisma.wishlist.findUnique).mockResolvedValue(existingItem as any);
+    vi.mocked(prisma.wishlist.update).mockResolvedValue(healedItem as any);
+
+    const response = await fastify.inject({
+      method: 'PATCH',
+      url: '/wishlist/2',
+      payload: {
+        title: 'Fight Club',
+        coverUrl: 'https://image.tmdb.org/t/p/w500/poster.jpg',
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(healedItem);
+    expect(prisma.activity.create).not.toHaveBeenCalled();
+  });
+
   it('DELETE /wishlist/:id - deve deletar um item', async () => {
     vi.mocked(prisma.wishlist.delete).mockResolvedValue({} as any);
 

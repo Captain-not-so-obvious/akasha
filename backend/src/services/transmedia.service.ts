@@ -1,8 +1,8 @@
 import { prisma } from '../lib/prisma.js';
 import { apiCache } from '../lib/cache.js';
 
-const CACHE_TTL_TRANSMEDIA_RECS_MS = 1000 * 60 * 30; // 30 minutos
-const STALE_TTL_TRANSMEDIA_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
+const CACHE_TTL_TRANSMEDIA_RECS_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias (invalidado reativamente por mutações)
+const STALE_TTL_TRANSMEDIA_RECS_MS = 1000 * 60 * 60 * 24 * 30; // 30 dias
 
 export function _clearTransmediaCacheForTesting(): void {
   apiCache.deleteByPrefix('rec:transmedia:');

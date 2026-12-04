@@ -142,7 +142,7 @@ export async function wishlistRoutes(fastify: FastifyInstance): Promise<void> {
       fastify.log.warn({ err }, 'Falha ao gravar registro de atividade no feed.');
     }
 
-    invalidateUserCaches(request.userId);
+    invalidateUserCaches(request.userId, item.domain);
 
     return reply.status(201).send(item);
   });
@@ -183,50 +183,57 @@ export async function wishlistRoutes(fastify: FastifyInstance): Promise<void> {
         },
       });
 
-      let type: ActivityType = 'STATUS_CHANGED';
-      if (parsed.data.userRating !== undefined && parsed.data.userRating !== existing.userRating) {
-        type = 'RATED_MEDIA';
-      } else if (parsed.data.notes !== undefined && parsed.data.notes !== existing.notes && item.userRating) {
-        type = 'RATED_MEDIA';
-      }
+      const statusChanged = parsed.data.status !== undefined && parsed.data.status !== existing.status;
+      const ratingChanged = parsed.data.userRating !== undefined && parsed.data.userRating !== existing.userRating;
+      const notesChanged = parsed.data.notes !== undefined && parsed.data.notes !== existing.notes;
+      const isMetadataOnlyHeal = !statusChanged && !ratingChanged && !notesChanged;
 
-      try {
-        await recordActivity({
-          userId: request.userId,
-          type,
-          domain: item.domain,
-          externalId: item.externalId,
-          tmdbId: item.tmdbId,
-          mediaType: item.mediaType,
-          title: item.title || parsed.data.title || null,
-          posterPath: item.coverUrl || parsed.data.coverUrl || parsed.data.posterPath || null,
-          userRating: item.userRating,
-          status: item.status,
-          review: item.notes,
-        });
-
-        if (
-          type === 'RATED_MEDIA' &&
-          item.userRating &&
-          (item.domain === 'movie' || item.domain === 'tv') &&
-          item.tmdbId &&
-          item.mediaType
-        ) {
-          notifyFriendsOnRating(
-            request.userId,
-            item.tmdbId,
-            item.mediaType,
-            item.userRating,
-            item.notes,
-            item.title || parsed.data.title || null,
-            item.coverUrl || parsed.data.posterPath || null
-          ).catch((err) => fastify.log.warn({ err }, 'Falha ao notificar amigos sobre avaliação.'));
+      if (!isMetadataOnlyHeal) {
+        let type: ActivityType = 'STATUS_CHANGED';
+        if (ratingChanged) {
+          type = 'RATED_MEDIA';
+        } else if (notesChanged && item.userRating) {
+          type = 'RATED_MEDIA';
         }
-      } catch (err) {
-        fastify.log.warn({ err }, 'Falha ao gravar registro de atividade no feed.');
-      }
 
-      invalidateUserCaches(request.userId);
+        try {
+          await recordActivity({
+            userId: request.userId,
+            type,
+            domain: item.domain,
+            externalId: item.externalId,
+            tmdbId: item.tmdbId,
+            mediaType: item.mediaType,
+            title: item.title || parsed.data.title || null,
+            posterPath: item.coverUrl || parsed.data.coverUrl || parsed.data.posterPath || null,
+            userRating: item.userRating,
+            status: item.status,
+            review: item.notes,
+          });
+
+          if (
+            type === 'RATED_MEDIA' &&
+            item.userRating &&
+            (item.domain === 'movie' || item.domain === 'tv') &&
+            item.tmdbId &&
+            item.mediaType
+          ) {
+            notifyFriendsOnRating(
+              request.userId,
+              item.tmdbId,
+              item.mediaType,
+              item.userRating,
+              item.notes,
+              item.title || parsed.data.title || null,
+              item.coverUrl || parsed.data.posterPath || null
+            ).catch((err) => fastify.log.warn({ err }, 'Falha ao notificar amigos sobre avaliação.'));
+          }
+        } catch (err) {
+          fastify.log.warn({ err }, 'Falha ao gravar registro de atividade no feed.');
+        }
+
+        invalidateUserCaches(request.userId, item.domain);
+      }
 
       return reply.send(item);
     } catch {
@@ -239,13 +246,13 @@ export async function wishlistRoutes(fastify: FastifyInstance): Promise<void> {
     const { id } = request.params;
 
     try {
-      await prisma.wishlist.delete({
+      const deleted = await prisma.wishlist.delete({
         where: {
           id: Number(id),
           userId: request.userId,
         },
       });
-      invalidateUserCaches(request.userId);
+      invalidateUserCaches(request.userId, deleted?.domain);
       return reply.status(204).send();
     } catch {
       return reply.status(404).send({ error: 'Item não encontrado.' });
