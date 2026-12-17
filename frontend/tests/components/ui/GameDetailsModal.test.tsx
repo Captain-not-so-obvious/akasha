@@ -177,4 +177,65 @@ describe('Componente GameDetailsModal', () => {
     expect(screen.getByText('Sinopse')).toBeInTheDocument();
     expect(screen.getByText('Explore o reino vasto de Hyrule e derrote Ganon.')).toBeInTheDocument();
   });
+
+  it('exibe nota pessoal, resenha completa e botão Reavaliar para jogo concluído e avaliado, ocultando Marcar como Zerado', () => {
+    const completedGameItem: LibraryItem = {
+      ...mockLibraryItem,
+      status: 'completed',
+      userRating: 5,
+      notes: 'Obra-prima atemporal que definiu o gênero de aventura.',
+    };
+
+    render(
+      <GameDetailsModal
+        game={mockGame}
+        isOpen={true}
+        onClose={vi.fn()}
+        onAdd={vi.fn()}
+        isInLibrary={true}
+        libraryItem={completedGameItem}
+        onStatusChange={vi.fn()}
+        onEdit={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Sua Avaliação e Resenha')).toBeInTheDocument();
+    expect(screen.getByText('5/5')).toBeInTheDocument();
+    expect(
+      screen.getByText('Obra-prima atemporal que definiu o gênero de aventura.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reavaliar Jogo/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Marcar como Zerado/i })).not.toBeInTheDocument();
+  });
+
+  it('exibe convite clicável para adicionar opinião quando o jogo foi avaliado sem resenha', () => {
+    const onClose = vi.fn();
+    const onEdit = vi.fn();
+    const ratedNoReviewGame: LibraryItem = {
+      ...mockLibraryItem,
+      status: 'completed',
+      userRating: 4,
+      notes: null,
+    };
+
+    render(
+      <GameDetailsModal
+        game={mockGame}
+        isOpen={true}
+        onClose={onClose}
+        onAdd={vi.fn()}
+        isInLibrary={true}
+        libraryItem={ratedNoReviewGame}
+        onEdit={onEdit}
+      />
+    );
+
+    expect(screen.getByText('4/5')).toBeInTheDocument();
+    const ctaBtn = screen.getByRole('button', {
+      name: /Nenhuma resenha ainda — Adicionar opinião/i,
+    });
+    fireEvent.click(ctaBtn);
+    expect(onClose).toHaveBeenCalled();
+    expect(onEdit).toHaveBeenCalledWith(ratedNoReviewGame);
+  });
 });

@@ -5,6 +5,7 @@ import { apiFetch } from '../../lib/api';
 import type { ComicDetails, ComicIssueItem } from '../../types/comic';
 import type { LibraryItem, WishlistStatus } from '../../types/wishlist';
 import { StatusBadge } from './StatusBadge';
+import { UserReviewSection } from './UserReviewSection';
 
 interface ComicDetailsModalProps {
   comic: ComicDetails | null;
@@ -278,12 +279,6 @@ export function ComicDetailsModal({
               {isCurrentlyInLibrary && effectiveStatus && (
                 <div className="mt-3 flex flex-col items-center gap-1.5 w-full animate-fade-in">
                   <StatusBadge status={effectiveStatus} domain="comic" />
-                  {libraryItem?.userRating && (
-                    <div className="flex items-center gap-1 text-xs text-yellow-400 font-semibold font-outfit">
-                      <Star className="w-3.5 h-3.5 fill-yellow-400" />
-                      <span>{libraryItem.userRating} / 5</span>
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -445,7 +440,7 @@ export function ComicDetailsModal({
               {/* Barra de Ações de Biblioteca com Tag de Status e Confirmação */}
               <div className="mt-5 border-t border-white/10 pt-4 flex flex-col gap-2.5">
                 {isCurrentlyInLibrary ? (
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-emerald-500/10 p-3.5 rounded-xl border border-emerald-500/30 animate-fade-in">
+                  <div className="flex flex-col gap-3 bg-emerald-500/10 p-3.5 rounded-xl border border-emerald-500/30 animate-fade-in">
                     <div className="flex items-center gap-2.5">
                       <span className="flex items-center justify-center w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 shrink-0">
                         <Check className="w-5 h-5" />
@@ -460,13 +455,29 @@ export function ComicDetailsModal({
                       </div>
                     </div>
 
+                    {libraryItem && (
+                      <UserReviewSection
+                        rating={libraryItem.userRating}
+                        notes={libraryItem.notes}
+                        status={effectiveStatus}
+                        onEdit={
+                          onEdit
+                            ? () => {
+                                onClose();
+                                onEdit(libraryItem);
+                              }
+                            : undefined
+                        }
+                      />
+                    )}
+
                     <div className="flex flex-wrap items-center gap-2">
                       {effectiveStatus !== 'watching' && (
                         <button
                           type="button"
                           tabIndex={0}
                           onClick={() => handleStatusUpdate('watching')}
-                          className="tv-focus-glow flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--color-caramelo-claro)] text-[var(--color-floresta-negra)] font-outfit text-xs font-bold hover:brightness-110 transition cursor-pointer"
+                          className="tv-focus-glow min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--color-caramelo-claro)] text-[var(--color-floresta-negra)] font-outfit text-xs font-bold hover:brightness-110 transition cursor-pointer"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
                           {effectiveStatus === 'completed' ? 'Ler Novamente' : 'Começar a Ler'}
@@ -478,7 +489,7 @@ export function ComicDetailsModal({
                           type="button"
                           tabIndex={0}
                           onClick={() => handleStatusUpdate('completed')}
-                          className="tv-focus-glow flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white font-outfit text-xs font-bold hover:bg-emerald-500 transition cursor-pointer"
+                          className="tv-focus-glow min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white font-outfit text-xs font-bold hover:bg-emerald-500 transition cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" />
                           Marcar como Lido
@@ -493,11 +504,19 @@ export function ComicDetailsModal({
                             onClose();
                             onEdit(libraryItem);
                           }}
-                          className="tv-focus-glow flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 text-white border border-white/20 font-outfit text-xs font-semibold hover:bg-[var(--color-caramelo-claro)] hover:text-black transition cursor-pointer"
-                          aria-label={activeComic.type === 'comic' ? 'Avaliar Saga' : 'Avaliar Mangá'}
+                          className="tv-focus-glow min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 text-white border border-white/20 font-outfit text-xs font-semibold hover:bg-[var(--color-caramelo-claro)] hover:text-black transition cursor-pointer"
+                          aria-label={
+                            libraryItem.userRating
+                              ? activeComic.type === 'comic'
+                                ? 'Reavaliar Saga'
+                                : 'Reavaliar Mangá'
+                              : activeComic.type === 'comic'
+                                ? 'Avaliar Saga'
+                                : 'Avaliar Mangá'
+                          }
                         >
                           <Star className="w-3.5 h-3.5 fill-current text-[var(--color-caramelo-claro)]" />
-                          Avaliar
+                          {libraryItem.userRating ? 'Reavaliar' : 'Avaliar'}
                         </button>
                       )}
 
@@ -509,7 +528,7 @@ export function ComicDetailsModal({
                             onRemove(libraryItem);
                             setOptimisticStatus(null);
                           }}
-                          className="tv-focus-glow flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-500/20 text-red-300 border border-red-500/30 font-outfit text-xs font-semibold hover:bg-red-500/30 transition cursor-pointer"
+                          className="tv-focus-glow min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-500/20 text-red-300 border border-red-500/30 font-outfit text-xs font-semibold hover:bg-red-500/30 transition cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           Remover

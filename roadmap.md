@@ -344,3 +344,16 @@
 | 17.3 | **Fila de Concorrência & Circuit Breaker (`externalFetch.ts` & Services):** Semáforo FIFO, `Retry-After` backoff, circuit breaker por provedor e suporte opcional a `TMDB_API_BASE_URL` | 🟡 | Fase 16 | **Done** |
 | 17.4 | **Auto-Cura N+1 & Cache de Sessão SPA (`clientCache.ts`, `Library.tsx`, `useWishlist.ts`, `useSearch.ts`, `useAuth.tsx`):** Eliminação de buscas repetidas de legados, cache em `sessionStorage`, `AbortController` e estabilidade de usuário | 🟡 | Fase 16 | **Done** |
 | 17.5 | **Cobertura de Testes Automatizados:** Testes unitários de L2/SWR/fallback em `cache.test.ts`, concorrência/circuit breaker em `externalFetch.test.ts`, JWKS/429 em `supabaseAuth.test.ts` e `clientCache.test.ts` | 🟡 | 17.1–17.4 | **Done** |
+
+---
+
+## FASE 18 — Leitura de Resenha, Nota Universal nos Modais & Consistência de Ações (100% Concluída)
+> 📄 **Spec:** [`specs/SPEC-026-modal-review-reading-and-action-consistency.md`](specs/SPEC-026-modal-review-reading-and-action-consistency.md)  
+**Objetivo:** Permitir a releitura da resenha completa e a visualização da nota pessoal dentro dos 4 modais de detalhes do Akasha, com convite acessível para adicionar opinião ausente e remoção de botões redundantes de status.
+
+| # | Feature | Complexidade | Dependência | Status |
+|---|---|---|---|---|
+| 18.1 | **Componente Reutilizável `UserReviewSection`:** Exibição *Liquid Glass* de nota (`RatingStars` + `X/5`), resenha completa (`whitespace-pre-line`) e CTA clicável acessível para TV/Mobile quando não houver opinião | 🟢 | Fase 3 | **Done** |
+| 18.2 | **Integração nos 4 Modais Especialistas:** Inclusão de nota e resenha em `MediaDetailsModal`, `GameDetailsModal`, `BookDetailsModal` e `ComicDetailsModal` sem duplicação visual | 🟡 | 18.1 | **Done** |
+| 18.3 | **Consistência de Ações de Status:** Ocultação de botões redundantes em `watching`/`completed` nos 4 domínios e padronização do botão `Reavaliar` | 🟢 | 18.2 | **Done** |
+| 18.4 | **Cobertura de Testes Automatizados:** Criação de `UserReviewSection.test.tsx` e ampliação das suítes dos 4 modais no Vitest | 🟡 | 18.1–18.3 | **Done** |

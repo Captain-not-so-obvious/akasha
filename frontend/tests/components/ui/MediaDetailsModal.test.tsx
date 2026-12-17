@@ -408,5 +408,85 @@ describe('MediaDetailsModal Component', () => {
     expect(screen.getByRole('button', { name: /Começar a Jogar/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Marcar como Zerado/i })).toBeInTheDocument();
   });
+
+  it('deve exibir nota pessoal e resenha completa quando concluído/avaliado e ocultar botão Concluir', () => {
+    const ratedItem: LibraryItem = {
+      ...mockLibraryItem,
+      status: 'completed',
+      userRating: 3,
+      notes: 'Ótimo filme de ação direta, ritmo excelente do começo ao fim.',
+    };
+
+    render(
+      <MediaDetailsModal
+        media={mockMedia}
+        isOpen={true}
+        onClose={mockOnClose}
+        onAdd={mockOnAdd}
+        isInLibrary={true}
+        libraryItem={ratedItem}
+        onRemove={mockOnRemove}
+        onStatusChange={mockOnStatusChange}
+        onEdit={mockOnEdit}
+      />
+    );
+
+    expect(screen.getByText('Sua Avaliação e Resenha')).toBeInTheDocument();
+    expect(screen.getByText('3/5')).toBeInTheDocument();
+    expect(
+      screen.getByText('Ótimo filme de ação direta, ritmo excelente do começo ao fim.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Assistir Novamente/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reavaliar/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Remover/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Concluir/i })).not.toBeInTheDocument();
+  });
+
+  it('deve exibir convite clicável para adicionar opinião quando avaliado sem resenha', () => {
+    const ratedNoReviewItem: LibraryItem = {
+      ...mockLibraryItem,
+      status: 'completed',
+      userRating: 4,
+      notes: null,
+    };
+
+    render(
+      <MediaDetailsModal
+        media={mockMedia}
+        isOpen={true}
+        onClose={mockOnClose}
+        onAdd={mockOnAdd}
+        isInLibrary={true}
+        libraryItem={ratedNoReviewItem}
+        onEdit={mockOnEdit}
+      />
+    );
+
+    expect(screen.getByText('4/5')).toBeInTheDocument();
+    const ctaBtn = screen.getByRole('button', {
+      name: /Nenhuma resenha ainda — Adicionar opinião/i,
+    });
+    fireEvent.click(ctaBtn);
+    expect(mockOnClose).toHaveBeenCalled();
+    expect(mockOnEdit).toHaveBeenCalledWith(ratedNoReviewItem);
+  });
+
+  it('deve ocultar botão "Começar a Assistir" quando status for watching', () => {
+    render(
+      <MediaDetailsModal
+        media={mockMedia}
+        isOpen={true}
+        onClose={mockOnClose}
+        onAdd={mockOnAdd}
+        isInLibrary={true}
+        libraryItem={mockLibraryItem}
+        onStatusChange={mockOnStatusChange}
+        onEdit={mockOnEdit}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: /Começar a Assistir/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Concluir/i })).toBeInTheDocument();
+  });
 });
 

@@ -15,8 +15,8 @@ Permite que o usuário organize suas obras em status de consumo padronizados e s
 * **Abandonados (Dropped):** Obras interrompidas (sinal negativo forte para o motor de recomendação).
 
 ### 2.2 Sistema de Avaliação Cirúrgico
-> 📄 **Especificação Técnica:** [`specs/SPEC-009-auth-resilience-and-game-rating-workflow.md`](file:///d:/Users/Public/codigo/akasha/specs/SPEC-009-auth-resilience-and-game-rating-workflow.md)  
-Ao concluir qualquer mídia ou marcar como "Já Zerei" / "Concluído" diretamente pela busca ou catálogo, o usuário atribui uma nota de 1 a 5 estrelas e comentários opcionais. Essas notas, combinadas com o status de consumo, constroem o mapa comportamental e alimentam imediatamente o motor de recomendação inteligente.
+> 📄 **Especificações Técnicas:** [`specs/SPEC-009-auth-resilience-and-game-rating-workflow.md`](file:///d:/Users/Public/codigo/akasha/specs/SPEC-009-auth-resilience-and-game-rating-workflow.md) • [`specs/SPEC-026-modal-review-reading-and-action-consistency.md`](file:///d:/Users/Public/codigo/akasha/specs/SPEC-026-modal-review-reading-and-action-consistency.md)  
+Ao concluir qualquer mídia ou marcar como "Já Zerei" / "Concluído" diretamente pela busca ou catálogo, o usuário atribui uma nota de 1 a 5 estrelas e comentários opcionais (até 300 caracteres). A nota pessoal e a resenha completa ficam acessíveis para releitura e edição diretamente dentro dos modais de detalhes de todos os 4 domínios (Cinema/Séries, Jogos, Livros e Quadrinhos/Mangás). Essas notas, combinadas com o status de consumo, constroem o mapa comportamental e alimentam imediatamente o motor de recomendação inteligente.
 
 ## 3. Escalabilidade e Motores de Inteligência
 

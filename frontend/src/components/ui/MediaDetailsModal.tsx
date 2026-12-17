@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useMemo } from 'react';
 import { X, Image as ImageIcon, Check, Star, Trash2, Play, Bookmark, Loader2 } from 'lucide-react';
 import { GlassPanel } from './GlassPanel';
 import { StatusBadge } from './StatusBadge';
+import { UserReviewSection } from './UserReviewSection';
 import type { MediaDetails } from '../../types/media';
 import type { DomainType, LibraryItem, WishlistStatus } from '../../types/wishlist';
 import { getReleaseYear } from '../../utils/date';
@@ -340,19 +341,28 @@ export function MediaDetailsModal({
                         />
                       </div>
                     </div>
-                    {activeLibraryItem.userRating && (
-                      <div className="flex items-center gap-1.5 text-xs font-outfit text-[var(--color-caramelo-claro)]">
-                        <Star size={14} className="fill-current" />
-                        <span className="font-bold">{activeLibraryItem.userRating}/5</span>
-                      </div>
-                    )}
                   </div>
+
+                  {/* Nota e Resenha do Usuário */}
+                  <UserReviewSection
+                    rating={activeLibraryItem.userRating}
+                    notes={activeLibraryItem.notes}
+                    status={effectiveStatus || activeLibraryItem.status}
+                    onEdit={
+                      onEdit
+                        ? () => {
+                            onClose();
+                            onEdit(activeLibraryItem);
+                          }
+                        : undefined
+                    }
+                  />
 
                   {/* Todas as Ações Unificadas no Mesmo Lugar */}
                   {(onStatusChange || onEdit || onRemove) ? (
                     <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full">
-                      {/* 1. Começar a Assistir */}
-                      {onStatusChange && (
+                      {/* 1. Começar a Assistir / Assistir Novamente */}
+                      {effectiveStatus !== 'watching' && onStatusChange && (
                         <button
                           type="button"
                           tabIndex={0}
@@ -377,7 +387,7 @@ export function MediaDetailsModal({
                       )}
 
                       {/* 2. Concluir */}
-                      {onStatusChange && (
+                      {effectiveStatus !== 'completed' && onStatusChange && (
                         <button
                           type="button"
                           tabIndex={0}
@@ -393,7 +403,7 @@ export function MediaDetailsModal({
                         </button>
                       )}
 
-                      {/* 3. Avaliar */}
+                      {/* 3. Avaliar / Reavaliar */}
                       {onEdit && (
                         <button
                           type="button"
@@ -403,7 +413,7 @@ export function MediaDetailsModal({
                             onEdit(activeLibraryItem);
                           }}
                           className="flex-1 min-h-[44px] flex items-center justify-center gap-2 bg-[#1f2227] border border-white/10 text-white px-4 py-2.5 rounded-xl font-bold font-outfit text-sm tv-focus-glow hover:bg-white/20 transition-all cursor-pointer"
-                          aria-label="Avaliar"
+                          aria-label={activeLibraryItem.userRating ? 'Reavaliar' : 'Avaliar'}
                         >
                           <Star size={18} className="fill-[var(--color-caramelo-claro)] text-[var(--color-caramelo-claro)] shrink-0" />
                           <span>{activeLibraryItem.userRating ? 'Reavaliar' : 'Avaliar'}</span>

@@ -249,4 +249,63 @@ describe('Componente ComicDetailsModal', () => {
 
     apiFetchSpy.mockRestore();
   });
+
+  it('exibe nota pessoal, resenha completa e botão Reavaliar para saga concluída/avaliada, ocultando Marcar como Lido', () => {
+    const completedComicItem: LibraryItem = {
+      ...mockLibraryItem,
+      status: 'completed',
+      userRating: 5,
+      notes: 'O melhor mistério noir do Batman já publicado.',
+    };
+
+    render(
+      <ComicDetailsModal
+        comic={mockComic}
+        isOpen={true}
+        onClose={vi.fn()}
+        onAdd={vi.fn()}
+        isInLibrary={true}
+        libraryItem={completedComicItem}
+        onStatusChange={vi.fn()}
+        onEdit={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Sua Avaliação e Resenha')).toBeInTheDocument();
+    expect(screen.getByText('5/5')).toBeInTheDocument();
+    expect(screen.getByText('O melhor mistério noir do Batman já publicado.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reavaliar Saga/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Marcar como Lido/i })).not.toBeInTheDocument();
+  });
+
+  it('exibe convite clicável para adicionar opinião quando a saga foi avaliada sem resenha', () => {
+    const onClose = vi.fn();
+    const onEdit = vi.fn();
+    const ratedNoReviewComic: LibraryItem = {
+      ...mockLibraryItem,
+      status: 'completed',
+      userRating: 4,
+      notes: null,
+    };
+
+    render(
+      <ComicDetailsModal
+        comic={mockComic}
+        isOpen={true}
+        onClose={onClose}
+        onAdd={vi.fn()}
+        isInLibrary={true}
+        libraryItem={ratedNoReviewComic}
+        onEdit={onEdit}
+      />
+    );
+
+    expect(screen.getByText('4/5')).toBeInTheDocument();
+    const ctaBtn = screen.getByRole('button', {
+      name: /Nenhuma resenha ainda — Adicionar opinião/i,
+    });
+    fireEvent.click(ctaBtn);
+    expect(onClose).toHaveBeenCalled();
+    expect(onEdit).toHaveBeenCalledWith(ratedNoReviewComic);
+  });
 });

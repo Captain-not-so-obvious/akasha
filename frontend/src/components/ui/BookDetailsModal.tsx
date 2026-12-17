@@ -5,6 +5,7 @@ import { apiFetch } from '../../lib/api';
 import type { BookDetails } from '../../types/book';
 import type { LibraryItem, WishlistStatus } from '../../types/wishlist';
 import { StatusBadge } from './StatusBadge';
+import { UserReviewSection } from './UserReviewSection';
 
 interface BookDetailsModalProps {
   book: BookDetails | null;
@@ -319,7 +320,7 @@ export function BookDetailsModal({
               </h3>
 
               {isCurrentlyInLibrary ? (
-                <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-white/5 p-3 rounded-xl border border-white/10">
+                <div className="flex flex-col gap-3 bg-white/5 p-3.5 rounded-xl border border-white/10">
                   <div className="flex items-center gap-2 text-emerald-400">
                     <Check className="w-5 h-5 shrink-0" />
                     <span className="font-outfit text-sm font-medium">
@@ -327,20 +328,36 @@ export function BookDetailsModal({
                     </span>
                   </div>
 
+                  {libraryItem && (
+                    <UserReviewSection
+                      rating={libraryItem.userRating}
+                      notes={libraryItem.notes}
+                      status={effectiveStatus}
+                      onEdit={
+                        onEdit
+                          ? () => {
+                              onClose();
+                              onEdit(libraryItem);
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
+
                   <div className="flex flex-wrap gap-2">
                     {onStatusChange && libraryItem && (
                       <>
-                        {libraryItem.status !== 'watching' && (
+                        {effectiveStatus !== 'watching' && (
                           <button
                             onClick={() => onStatusChange(libraryItem, 'watching')}
                             tabIndex={0}
                             className="tv-focus-glow px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-outfit text-white transition-all cursor-pointer min-h-[44px] flex items-center gap-1.5"
                           >
                             <Play className="w-3.5 h-3.5" />
-                            Lendo
+                            {effectiveStatus === 'completed' ? 'Ler Novamente' : 'Lendo'}
                           </button>
                         )}
-                        {libraryItem.status !== 'completed' && (
+                        {effectiveStatus !== 'completed' && (
                           <button
                             onClick={() => onStatusChange(libraryItem, 'completed')}
                             tabIndex={0}
@@ -361,10 +378,10 @@ export function BookDetailsModal({
                         }}
                         tabIndex={0}
                         className="tv-focus-glow px-3 py-2 rounded-lg bg-white/10 hover:bg-[var(--color-caramelo-claro)] hover:text-black text-white text-xs font-outfit transition-all cursor-pointer min-h-[44px] flex items-center gap-1.5"
-                        aria-label="Avaliar Livro"
+                        aria-label={libraryItem.userRating ? 'Reavaliar Livro' : 'Avaliar Livro'}
                       >
                         <Star className="w-3.5 h-3.5 fill-current text-[var(--color-caramelo-claro)]" />
-                        Avaliar
+                        {libraryItem.userRating ? 'Reavaliar' : 'Avaliar'}
                       </button>
                     )}
 

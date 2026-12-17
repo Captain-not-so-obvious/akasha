@@ -13,7 +13,8 @@
 > 📄 **Especificação Técnica Motor Transmídia, Dashboard do Grande Acervo e MCP Universal:** [`specs/SPEC-017-transmedia-engine-and-grand-archive-dashboard.md`](specs/SPEC-017-transmedia-engine-and-grand-archive-dashboard.md)  
 > 📄 **Especificação Técnica Conformidade LGPD & Governança:** [`specs/SPEC-020-lgpd-compliance.md`](specs/SPEC-020-lgpd-compliance.md)  
 > 📄 **Especificação Técnica Blindagem de Segurança & Proteção de APIs:** [`specs/SPEC-021-security-hardening-and-api-shielding.md`](specs/SPEC-021-security-hardening-and-api-shielding.md)  
-> 📄 **Especificação Técnica Resiliência de APIs, Cache TTL Single-Flight & Rate Limit:** [`specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md`](specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md)
+> 📄 **Especificação Técnica Resiliência de APIs, Cache TTL Single-Flight & Rate Limit:** [`specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md`](specs/SPEC-024-api-resilience-ttl-cache-and-rate-limit-shielding.md)  
+> 📄 **Especificação Técnica Leitura de Resenha, Nota Universal nos Modais & Consistência de Ações:** [`specs/SPEC-026-modal-review-reading-and-action-consistency.md`](specs/SPEC-026-modal-review-reading-and-action-consistency.md)
 
 ## 1. Visão Geral da Arquitetura
 

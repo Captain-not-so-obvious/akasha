@@ -127,4 +127,64 @@ describe('Componente BookDetailsModal', () => {
     expect(screen.getByText('Sinopse')).toBeInTheDocument();
     expect(screen.getByText('Uma fábula alegórica onde os animais assumem a granja.')).toBeInTheDocument();
   });
+
+  it('exibe nota pessoal, resenha completa, Reavaliar e Ler Novamente para livro concluído/avaliado, ocultando Marcar como Lido', () => {
+    const completedBookItem: LibraryItem = {
+      ...mockLibraryItem,
+      status: 'completed',
+      userRating: 4,
+      notes: 'Narrativa brilhante sobre memória e dúvida.',
+    };
+
+    render(
+      <BookDetailsModal
+        book={mockBook}
+        isOpen={true}
+        onClose={vi.fn()}
+        onAdd={vi.fn()}
+        isInLibrary={true}
+        libraryItem={completedBookItem}
+        onStatusChange={vi.fn()}
+        onEdit={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Sua Avaliação e Resenha')).toBeInTheDocument();
+    expect(screen.getByText('4/5')).toBeInTheDocument();
+    expect(screen.getByText('Narrativa brilhante sobre memória e dúvida.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ler Novamente/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reavaliar Livro/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Marcar como Lido/i })).not.toBeInTheDocument();
+  });
+
+  it('exibe convite clicável para adicionar opinião quando o livro foi avaliado sem resenha', () => {
+    const onClose = vi.fn();
+    const onEdit = vi.fn();
+    const ratedNoReviewBook: LibraryItem = {
+      ...mockLibraryItem,
+      status: 'completed',
+      userRating: 5,
+      notes: null,
+    };
+
+    render(
+      <BookDetailsModal
+        book={mockBook}
+        isOpen={true}
+        onClose={onClose}
+        onAdd={vi.fn()}
+        isInLibrary={true}
+        libraryItem={ratedNoReviewBook}
+        onEdit={onEdit}
+      />
+    );
+
+    expect(screen.getByText('5/5')).toBeInTheDocument();
+    const ctaBtn = screen.getByRole('button', {
+      name: /Nenhuma resenha ainda — Adicionar opinião/i,
+    });
+    fireEvent.click(ctaBtn);
+    expect(onClose).toHaveBeenCalled();
+    expect(onEdit).toHaveBeenCalledWith(ratedNoReviewBook);
+  });
 });

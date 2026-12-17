@@ -5,6 +5,7 @@ import { apiFetch } from '../../lib/api';
 import type { GameDetails } from '../../types/game';
 import type { LibraryItem, WishlistStatus } from '../../types/wishlist';
 import { StatusBadge } from './StatusBadge';
+import { UserReviewSection } from './UserReviewSection';
 
 interface GameDetailsModalProps {
   game: GameDetails | null;
@@ -295,7 +296,7 @@ export function GameDetailsModal({
             {/* Barra de Ações de Biblioteca */}
             <div className="pt-2 border-t border-white/10 flex flex-col gap-3">
               {isCurrentlyInLibrary ? (
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-emerald-500/10 p-3.5 rounded-xl border border-emerald-500/30 animate-fade-in">
+                <div className="flex flex-col gap-3 bg-emerald-500/10 p-3.5 rounded-xl border border-emerald-500/30 animate-fade-in">
                   <div className="flex items-center gap-2.5">
                     <span className="flex items-center justify-center w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 shrink-0">
                       <Check className="w-5 h-5" />
@@ -310,12 +311,28 @@ export function GameDetailsModal({
                     </div>
                   </div>
 
+                  {libraryItem && (
+                    <UserReviewSection
+                      rating={libraryItem.userRating}
+                      notes={libraryItem.notes}
+                      status={effectiveStatus}
+                      onEdit={
+                        onEdit
+                          ? () => {
+                              onClose();
+                              onEdit(libraryItem);
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
+
                   <div className="flex flex-wrap items-center gap-2">
                     {effectiveStatus !== 'watching' && onStatusChange && libraryItem && (
                       <button
                         onClick={() => onStatusChange(libraryItem, 'watching')}
                         tabIndex={0}
-                        className="tv-focus-glow flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--color-caramelo-claro)] text-[var(--color-floresta-negra)] font-outfit text-xs font-bold hover:brightness-110 transition cursor-pointer"
+                        className="tv-focus-glow min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--color-caramelo-claro)] text-[var(--color-floresta-negra)] font-outfit text-xs font-bold hover:brightness-110 transition cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5 fill-current" />
                         {effectiveStatus === 'completed' ? 'Jogar Novamente' : 'Começar a Jogar'}
@@ -326,7 +343,7 @@ export function GameDetailsModal({
                       <button
                         onClick={() => onStatusChange(libraryItem, 'completed')}
                         tabIndex={0}
-                        className="tv-focus-glow flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white font-outfit text-xs font-bold hover:bg-emerald-500 transition cursor-pointer"
+                        className="tv-focus-glow min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white font-outfit text-xs font-bold hover:bg-emerald-500 transition cursor-pointer"
                       >
                         <Trophy className="w-3.5 h-3.5" />
                         Marcar como Zerado
@@ -340,11 +357,11 @@ export function GameDetailsModal({
                           onEdit(libraryItem);
                         }}
                         tabIndex={0}
-                        className="tv-focus-glow flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 text-white border border-white/20 font-outfit text-xs font-semibold hover:bg-[var(--color-caramelo-claro)] hover:text-black transition cursor-pointer"
-                        aria-label="Avaliar Jogo"
+                        className="tv-focus-glow min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 text-white border border-white/20 font-outfit text-xs font-semibold hover:bg-[var(--color-caramelo-claro)] hover:text-black transition cursor-pointer"
+                        aria-label={libraryItem.userRating ? 'Reavaliar Jogo' : 'Avaliar Jogo'}
                       >
                         <Star className="w-3.5 h-3.5 fill-current text-[var(--color-caramelo-claro)]" />
-                        Avaliar
+                        {libraryItem.userRating ? 'Reavaliar' : 'Avaliar'}
                       </button>
                     )}
 
@@ -352,7 +369,7 @@ export function GameDetailsModal({
                       <button
                         onClick={() => onRemove(libraryItem)}
                         tabIndex={0}
-                        className="tv-focus-glow flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-500/20 text-red-300 border border-red-500/30 font-outfit text-xs font-semibold hover:bg-red-500/30 transition cursor-pointer"
+                        className="tv-focus-glow min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-500/20 text-red-300 border border-red-500/30 font-outfit text-xs font-semibold hover:bg-red-500/30 transition cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         Remover
